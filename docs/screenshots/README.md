@@ -1,5 +1,7 @@
 # Screenshot gallery
 
+For a single scrolling view of every image, open [GALLERY.md](GALLERY.md).
+
 Real UI captures from the local Stock Time Machine app, backed entirely by the
 populated `StockTimeMachineDb` cache. No placeholder, fabricated, or empty
 placeholder screens are included; honest empty states are omitted in favour of

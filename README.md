@@ -96,7 +96,8 @@ provenance attached:
 Every image below is a real capture from the running app, backed by the local
 cached corpus (MSFT and NVDA as of June 15, 2026). Long screens are split into
 several shots so the charts and evidence remain readable. The full catalogue is
-in [docs/screenshots](docs/screenshots/README.md).
+in [docs/screenshots](docs/screenshots/README.md), or browse every image in one
+scroll in the [full gallery](docs/screenshots/GALLERY.md).
 
 ### Start and reconstruct
 
@@ -357,3 +358,4 @@ guide: [development](docs/development.md).
 | [Limitations](docs/limitations.md) | Corpus holes, uncertainty scoping, what the system does not claim |
 | [Development](docs/development.md) | Local setup, secrets, scripts, contributor notes |
 | [Screenshots](docs/screenshots/README.md) | Real UI captures of every screen and subview |
+| [Full image gallery](docs/screenshots/GALLERY.md) | Every screenshot in one scroll |
