@@ -19,6 +19,10 @@ The corpus has documented holes (see [limitations](limitations.md)), so the
 honest claim is always "available up to a defined point-in-time cutoff" —
 never "exactly as it stood."
 
+The boundary is visible in the UI, not just asserted in prose:
+
+![The cutoff rule between knowable evidence and aftermath](screenshots/08-snapshot-evidence-filings.png)
+
 ## The day-boundary rule
 
 Some evidence carries calendar days, not timestamps: SEC filing dates and

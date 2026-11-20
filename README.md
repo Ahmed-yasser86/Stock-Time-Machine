@@ -91,6 +91,52 @@ provenance attached:
   membership on both sides
 - Timestamps, version stamps, and methodology references on everything shown
 
+## Visual showcase
+
+Every image below is a real capture from the running app, backed by the local
+cached corpus (MSFT and NVDA as of June 15, 2026). Long screens are split into
+several shots so the charts and evidence remain readable. The full catalogue is
+in [docs/screenshots](docs/screenshots/README.md).
+
+### Start and reconstruct
+
+| | |
+|---|---|
+| ![Landing page](docs/screenshots/01-landing.png) | ![Investigation setup](docs/screenshots/03-investigate-confirm.png) |
+| Landing — the pre-decision thesis | Setup — explicit company, date and source |
+
+| | |
+|---|---|
+| ![Snapshot dossier](docs/screenshots/04-snapshot-hero.png) | ![Evidence filters](docs/screenshots/06-snapshot-evidence-filters.png) |
+| Snapshot — cutoff, temporal ruler and market context | Evidence — every admitted item with provenance |
+
+| | |
+|---|---|
+| ![Outcome after cutoff](docs/screenshots/09-snapshot-outcome.png) | ![Hypothetical calculator](docs/screenshots/10-snapshot-simulation.png) |
+| Reveal — quarantined post-cutoff prices | Simulation — a clearly labelled hypothetical, never evidence |
+
+### Lens, comparison, signals and sector
+
+| | |
+|---|---|
+| ![100-day lens](docs/screenshots/15-moves-timeline.png) | ![Decision uncertainty](docs/screenshots/14-moves-uncertainty.png) |
+| Lens — five ranked moves on the 100-day line | Uncertainty — transparent, completeness-gated components |
+
+| | |
+|---|---|
+| ![Narrative threads](docs/screenshots/16-moves-threads.png) | ![Move evidence drawer](docs/screenshots/18-moves-drawer.png) |
+| Threads — AI briefs and article membership | Move drawer — arrival cascade and reaction closes |
+
+| | |
+|---|---|
+| ![Relative performance](docs/screenshots/22-compare-picks-chart.png) | ![Window statistics](docs/screenshots/23-compare-stats.png) |
+| Compare — both picks indexed to 100 | Compare — stats, shared moves, regime overlap |
+
+| | |
+|---|---|
+| ![Hype signal](docs/screenshots/26-hype-signal-detail.png) | ![Sector row signal](docs/screenshots/29-sector-nvda-signal.png) |
+| Hype — a fired trigger with named evidence | Sector — one row evaluated under a shared cutoff |
+
 ## Methodology at a glance
 
 **Relevance as gatekeeping, not ranking.** Cached articles pass a tri-state
@@ -310,3 +356,4 @@ guide: [development](docs/development.md).
 | [Thread clustering](docs/thread-clustering.md) | Average-linkage decision: A/B evidence, traceability, verification |
 | [Limitations](docs/limitations.md) | Corpus holes, uncertainty scoping, what the system does not claim |
 | [Development](docs/development.md) | Local setup, secrets, scripts, contributor notes |
+| [Screenshots](docs/screenshots/README.md) | Real UI captures of every screen and subview |

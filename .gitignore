@@ -166,3 +166,7 @@ docs/*
 !docs/limitations.md
 !docs/development.md
 !docs/thread-clustering.md
+
+# ----- Screenshot gallery (committed visual documentation) -----
+!docs/screenshots/
+!docs/screenshots/*

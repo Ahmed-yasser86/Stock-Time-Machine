@@ -23,6 +23,17 @@ are documented, not hidden; see [limitations](limitations.md).)
   case registry and shows what followed those precedents — as
   description, never as a forecast.
 
+## Screens
+
+The reconstruction and the 100-day lens are the two central views:
+
+![Snapshot dossier with the temporal cutoff](screenshots/04-snapshot-hero.png)
+
+![100-day lens with ranked moves](screenshots/15-moves-timeline.png)
+
+Every screen — setup, evidence, methodology, comparison, signals and sector
+sweep — is catalogued in the [screenshot gallery](screenshots/README.md).
+
 ## What it does not do
 
 - It is not investment advice and makes no recommendations.
