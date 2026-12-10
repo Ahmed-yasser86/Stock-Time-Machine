@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Check, FileSearch, Minus, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, Check, FileSearch, Minus, RotateCcw, Timer, X } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Button, buttonVariants } from './ui/button';
 import { Skeleton } from './ui/skeleton';
@@ -19,6 +19,34 @@ export function LoadingDossier() {
       </div>
       <Skeleton className="h-64 w-full" />
     </div>
+  );
+}
+
+/**
+ * Free-tier transparency note. A long run is the providers' rate limits, not
+ * a stuck pipeline: shown while an investigation is in flight so the wait is
+ * explained up front (useful in demos and interviews).
+ */
+export function FreeTierNotice({ compact = false }: { compact?: boolean }) {
+  return (
+    <aside
+      className="flex items-start gap-3 rounded-lg border border-border-subtle bg-surface-raised px-3 py-2.5"
+      aria-label="Data provider notice"
+    >
+      <span className="relative mt-0.5 flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
+        <span className="absolute size-4 animate-ping rounded-full bg-temporal/25" />
+        <Timer className="relative size-4 text-temporal" />
+      </span>
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-xs font-medium text-fg">Running on free-tier data providers</p>
+        {!compact && (
+          <p className="text-xs text-fg-muted">
+            External sources rate-limit requests, so a fresh investigation can take a few
+            minutes. The steps above update live, and cached data is served instantly.
+          </p>
+        )}
+      </div>
+    </aside>
   );
 }
 
@@ -87,6 +115,7 @@ export function ReconstructionProgress({
             );
           })}
         </ol>
+        <FreeTierNotice />
         <p className="text-xs text-fg-dim">{footnote}</p>
       </CardContent>
     </Card>
