@@ -41,6 +41,9 @@ public class StockTimeMachineDbContext : DbContext
                 s.Property(x => x.Stage).HasMaxLength(32);
                 s.Property(x => x.State).HasMaxLength(16);
             });
+            // Reaping and pruning filter on Status plus a timestamp.
+            e.HasIndex(j => new { j.Status, j.CreatedAtUtc });
+            e.HasIndex(j => new { j.Status, j.UpdatedAtUtc });
         });
 
         modelBuilder.Entity<Company>(e =>
@@ -97,6 +100,8 @@ public class StockTimeMachineDbContext : DbContext
             e.Property(x => x.Category).HasMaxLength(32);
             e.Property(x => x.Decision).HasMaxLength(16);
             e.Property(x => x.DecisionSource).HasMaxLength(8);
+            // Uncertain-verdict reads filter by Symbol + Decision.
+            e.HasIndex(x => new { x.Symbol, x.Decision });
         });
 
         modelBuilder.Entity<ArticleSentiment>(e =>
