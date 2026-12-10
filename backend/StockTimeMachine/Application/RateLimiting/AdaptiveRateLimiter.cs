@@ -28,7 +28,9 @@ public class AdaptiveRateLimiter
 {
     private readonly RatePolicy _policy;
     private readonly object _gate = new();
-    private readonly SemaphoreSlim _mutex = new(1, 1);
+    private readonly IRateLimitShare? _share;
+    private readonly string _scope;
+    private bool _shareHealthy = true;
     private int _batchSize;
     private int _delayMs;
     private double _tokens;
@@ -37,9 +39,11 @@ public class AdaptiveRateLimiter
     private int _recent429s;
     private int _successStreak;
 
-    public AdaptiveRateLimiter(RatePolicy policy)
+    public AdaptiveRateLimiter(RatePolicy policy, IRateLimitShare? share = null, string scope = "")
     {
         _policy = policy;
+        _share = share;
+        _scope = scope;
         _batchSize = Math.Max(1, Math.Min(policy.InitialBatchSize, policy.MaxBatchSize));
         _delayMs = Math.Max(0, policy.InitialDelayMs);
         _tokens = policy.TokensPerMinute;
@@ -61,6 +65,8 @@ public class AdaptiveRateLimiter
         if (_policy.TokensPerMinute > 0 && tokens > _policy.TokensPerMinute)
             throw new ArgumentOutOfRangeException(nameof(tokens), tokens,
                 $"Requested tokens exceed the per-minute budget ({_policy.TokensPerMinute}).");
+        if (_share is not null)
+            await AcquireSharedAsync(tokens, ct);
         while (true)
         {
             TimeSpan wait;
@@ -87,6 +93,32 @@ public class AdaptiveRateLimiter
                     TimeSpan.FromSeconds((tokens - have) / (_policy.TokensPerMinute / 60.0));
                 wait = spacing > tokenWait ? spacing : tokenWait;
             }
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(wait.TotalMilliseconds, 1000)), ct);
+        }
+    }
+
+    // Cross-replica budget: reserve spacing first, then (metered scopes) the
+    // token budget. A store failure degrades this process to its local rhythm
+    // instead of failing the call.
+    private async Task AcquireSharedAsync(double tokens, CancellationToken ct)
+    {
+        while (_shareHealthy)
+        {
+            TimeSpan wait;
+            try
+            {
+                wait = await _share!.ReserveSpacingAsync(_scope, _delayMs, ct);
+                if (wait <= TimeSpan.Zero && _policy.TokensPerMinute > 0)
+                    wait = await _share.ReserveTokensAsync(_scope, tokens, _policy.TokensPerMinute, ct);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception)
+            {
+                _shareHealthy = false;
+                return;
+            }
+            if (wait <= TimeSpan.Zero)
+                return;
             await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(wait.TotalMilliseconds, 1000)), ct);
         }
     }
@@ -235,9 +267,31 @@ public static class RateLimitHeaders
 public static class RateLimiterRegistry
 {
     private static readonly ConcurrentDictionary<string, AdaptiveRateLimiter> Cache = new();
+    private static readonly object ShareGate = new();
+    private static IRateLimitShare? _share;
+    private static bool _shareInitialized;
 
     public static AdaptiveRateLimiter Get(string name, IConfiguration config) =>
-        Cache.GetOrAdd(name, _ => new AdaptiveRateLimiter(LoadPolicy(name, config)));
+        Cache.GetOrAdd(name, _ => new AdaptiveRateLimiter(LoadPolicy(name, config), Share(config), name));
+
+    // One shared budget per process, created from RateLimits:Shared:Connection.
+    // Unset or unreachable store => local-only rhythm (never a startup failure).
+    private static IRateLimitShare? Share(IConfiguration config)
+    {
+        lock (ShareGate)
+        {
+            if (_shareInitialized)
+                return _share;
+            _shareInitialized = true;
+            var connection = config["RateLimits:Shared:Connection"];
+            if (!string.IsNullOrWhiteSpace(connection))
+            {
+                try { _share = new RedisRateLimitShare(connection); }
+                catch { _share = null; }
+            }
+            return _share;
+        }
+    }
 
     // Non-creating read for throttle-aware callers (staleness guards): null
     // when no traffic has shaped this scope yet — never fabricate state.
@@ -245,7 +299,16 @@ public static class RateLimiterRegistry
         Cache.TryGetValue(name, out var limiter) ? limiter : null;
 
     // Tests and hosts reset between isolated scenarios sharing a process.
-    public static void Reset() => Cache.Clear();
+    public static void Reset()
+    {
+        Cache.Clear();
+        lock (ShareGate)
+        {
+            (_share as IDisposable)?.Dispose();
+            _share = null;
+            _shareInitialized = false;
+        }
+    }
 
     private static int Int(IConfiguration config, string key, int fallback) =>
         int.TryParse(config[key], out var v) ? v : fallback;

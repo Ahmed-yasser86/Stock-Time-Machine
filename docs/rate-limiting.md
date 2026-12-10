@@ -109,9 +109,20 @@ relevance expansion is capped at 8 queries; briefing covers the largest
 articles; harvest caps top-N moves; sector sweeps cap at 8 symbols.
 Rate × volume is therefore bounded on both axes.
 
-## 7. Tests
+## 7. Shared budget across replicas
+
+The limiter is per process, so N replicas would otherwise multiply the provider
+rate by N. Setting `RateLimits:Shared:Connection` (a Redis endpoint) makes every
+pod reserve from one shared budget before its local rhythm: an atomic
+spacing key and a refilling token bucket, both Lua scripts
+(`RedisRateLimitShare`). Unset means local-only behavior is unchanged; an
+unreachable store degrades that process to its local rhythm instead of failing
+the call.
+
+## 8. Tests
 
 `RateLimiterTests` (11: pacing, batching, backoff, recovery),
-`GdeltResilienceTests` (5), `ProviderFixtureTests` (22: timeouts,
-`IsConfigured` gates), plus 429/timeout paths across the provider
-suites. See [testing](testing.md).
+`SharedRateLimitTests` (3 hermetic + 1 Redis-backed, guarded by
+`STM_REDIS_TESTS=1`), `GdeltResilienceTests` (5), `ProviderFixtureTests`
+(22: timeouts, `IsConfigured` gates), plus 429/timeout paths across the
+provider suites. See [testing](testing.md).
