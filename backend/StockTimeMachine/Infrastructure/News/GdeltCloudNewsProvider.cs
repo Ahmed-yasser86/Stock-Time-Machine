@@ -94,9 +94,13 @@ public class GdeltCloudNewsProvider : INewsProvider
             return Array.Empty<NewsArticle>();
         }
 
-        await PaceAsync(ct);
+        // Every admitted call must resolve the breaker exactly once, on every
+        // exit path (return, throw, cancellation). Otherwise a HalfOpen probe
+        // that fails without resolution would wedge the breaker forever.
+        var resolved = false;
         try
         {
+            await PaceAsync(ct);
             // Resolve by company name first (the documented resolver input),
             // falling back to the raw symbol. Either way the ticker-identifiers
             // check below must accept the candidate.
@@ -111,23 +115,23 @@ public class GdeltCloudNewsProvider : INewsProvider
             {
                 _logger.LogInformation("No GDELT Cloud entity with ticker {Symbol}; honest empty", symbol);
                 _breaker.RecordSuccess();
+                resolved = true;
                 return Array.Empty<NewsArticle>();
             }
 
             var stories = await SearchStories(symbol, entityId, cutoffDate, ct);
             _breaker.RecordSuccess();
+            resolved = true;
             return stories;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (OperationCanceledException ex)
         {
-            _breaker.RecordFailure();
             _logger.LogWarning(ex, "GDELT Cloud request timed out for {Symbol}", symbol);
             return Array.Empty<NewsArticle>();
         }
         catch (HttpRequestException ex)
         {
-            _breaker.RecordFailure();
             _logger.LogWarning(ex, "GDELT Cloud request failed for {Symbol}", symbol);
             return Array.Empty<NewsArticle>();
         }
@@ -135,6 +139,11 @@ public class GdeltCloudNewsProvider : INewsProvider
         {
             _logger.LogWarning(ex, "GDELT Cloud JSON parse failed for {Symbol}", symbol);
             return Array.Empty<NewsArticle>();
+        }
+        finally
+        {
+            if (!resolved)
+                _breaker.RecordFailure();
         }
     }
 

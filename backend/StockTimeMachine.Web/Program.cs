@@ -304,17 +304,12 @@ if (!builder.Environment.IsEnvironment("Testing"))
 
 // Behind a TLS-terminating ingress the original scheme arrives in
 // X-Forwarded-Proto. Honor it only when the deployment declares a trusted
-// ingress (opt-in), because the headers are client-spoofable if exposed.
+// ingress (opt-in), and only from configured proxies: the headers are
+// client-spoofable if exposed.
 if (builder.Configuration.GetValue("Security:ForwardedHeaders", false))
 {
-    var forwarded = new ForwardedHeadersOptions
-    {
-        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
-                           Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
-    };
-    forwarded.KnownNetworks.Clear();
-    forwarded.KnownProxies.Clear();
-    app.UseForwardedHeaders(forwarded);
+    app.UseForwardedHeaders(
+        StockTimeMachine.Web.Networking.ForwardedHeadersSetup.Build(builder.Configuration));
 }
 // HSTS keeps browsers on HTTPS after the first secure visit. It only emits on
 // HTTPS responses (and never for localhost); disabled in Development so local

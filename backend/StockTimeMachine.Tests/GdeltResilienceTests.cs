@@ -131,6 +131,69 @@ public class GdeltResilienceTests
         Assert.Equal(callsWhenOpen, calls);
     }
 
+    // A one-second cooldown: after it elapses an Open breaker admits a probe.
+    // If a probe that fails (or is cancelled) is not resolved, the breaker
+    // stays HalfOpen and every later call is rejected forever.
+    [Fact]
+    public async Task HalfOpenProbeJsonError_IsResolvedAndLaterCallsStillProbe()
+    {
+        var handler = new SequenceHandler(
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("not-json") },
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        var provider = new GdeltCloudNewsProvider(
+            new HttpClient(handler), NullLogger<GdeltCloudNewsProvider>.Instance,
+            CloudConfig(circuitThreshold: 1, circuitCooldownSeconds: 1));
+
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        await Task.Delay(1100);
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        await Task.Delay(1100);
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+
+        Assert.Equal(3, handler.Calls);
+    }
+
+    [Fact]
+    public async Task HalfOpenProbeCancelled_IsResolvedAndLaterCallsStillProbe()
+    {
+        using var cts = new CancellationTokenSource();
+        var handler = new SequenceHandler(
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+            () => { cts.Cancel(); throw new OperationCanceledException(cts.Token); },
+            () => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        var provider = new GdeltCloudNewsProvider(
+            new HttpClient(handler), NullLogger<GdeltCloudNewsProvider>.Instance,
+            CloudConfig(circuitThreshold: 1, circuitCooldownSeconds: 1));
+
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        await Task.Delay(1100);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15), cts.Token));
+        await Task.Delay(1100);
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+
+        Assert.Equal(3, handler.Calls);
+    }
+
+    private sealed class SequenceHandler : HttpMessageHandler
+    {
+        private readonly Queue<Func<HttpResponseMessage>> _steps;
+        public int Calls { get; private set; }
+
+        public SequenceHandler(params Func<HttpResponseMessage>[] steps) =>
+            _steps = new Queue<Func<HttpResponseMessage>>(steps);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var step = _steps.Count > 0
+                ? _steps.Dequeue()
+                : () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+            return Task.FromResult(step());
+        }
+    }
+
     [Fact]
     public void ParseRetryAfter_HandlesForms()
     {
