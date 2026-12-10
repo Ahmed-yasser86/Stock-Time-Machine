@@ -42,6 +42,8 @@ public class ExceptionHandlingMiddleware
                 (HttpStatusCode.ServiceUnavailable, "We were unable to retrieve market data at this time. Please try again."),
             RateLimitExceededException =>
                 (HttpStatusCode.TooManyRequests, "We've reached our data provider limit. Please wait a moment and try again."),
+            JobCapacityExceededException =>
+                (HttpStatusCode.TooManyRequests, "Too many investigations are running. Please wait for one to finish and try again."),
             TimeoutException =>
                 (HttpStatusCode.GatewayTimeout, "The investigation took too long. Please try again."),
             TaskCanceledException =>

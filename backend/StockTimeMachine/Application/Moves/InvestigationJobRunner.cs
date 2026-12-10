@@ -26,6 +26,7 @@ public class InvestigationJobRunner : IInvestigationJobRunner
     private readonly TimeSpan _timeout;
     private readonly TimeSpan _retention;
     private readonly ILogger<InvestigationJobRunner> _logger;
+    private readonly JobCapacityGate _capacity;
     private readonly ConcurrentDictionary<string, (Task Task, CancellationTokenSource Cts)> _running = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -43,6 +44,8 @@ public class InvestigationJobRunner : IInvestigationJobRunner
             System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0 ? d : 7;
         _retention = TimeSpan.FromDays(days);
+        var maxConcurrent = int.TryParse(config["Jobs:MaxConcurrent"], out var mc) && mc > 0 ? mc : 2;
+        _capacity = new JobCapacityGate(maxConcurrent);
         _logger = logger;
     }
 
@@ -54,8 +57,14 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         var normalized = symbol.Trim().ToUpperInvariant();
         var selected = NewsSources.Normalize(newsSource);
 
-        using (var scope = _scopes.CreateScope())
+        if (!_capacity.TryEnter())
+            throw new JobCapacityExceededException(
+                $"All {_capacity.Capacity} investigation slots are busy. Wait for one to finish and retry.");
+
+        var handedOff = false;
+        try
         {
+            using var scope = _scopes.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<IInvestigationJobStore>();
             var job = await store.CreateAsync(new InvestigationJob
             {
@@ -69,14 +78,23 @@ public class InvestigationJobRunner : IInvestigationJobRunner
             var cts = new CancellationTokenSource(_timeout);
             var task = RunPipelineAsync(job.Id, normalized, asOfDate, selected, cts.Token);
             _running[job.Id] = (task, cts);
+            // From here the job owns the slot; the continuation is its only
+            // release path (including a task that finished before registration).
+            handedOff = true;
             _ = task.ContinueWith(_ =>
             {
                 if (_running.TryRemove(job.Id, out var entry))
                     entry.Cts.Dispose();
+                _capacity.Exit();
             }, TaskScheduler.Default);
             _logger.LogInformation("Investigation job {Job} started for {Symbol} (timeout {Timeout})",
                 job.Id, normalized, _timeout);
             return job.Id;
+        }
+        finally
+        {
+            if (!handedOff)
+                _capacity.Exit();
         }
     }
 

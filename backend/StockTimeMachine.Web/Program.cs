@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.HttpLogging;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Serilog;
@@ -18,6 +19,19 @@ builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Inbound throttle for the whole API surface: without it any client can
+    // hammer the expensive endpoints (and the shared provider quotas).
+    var permit = int.TryParse(builder.Configuration["RateLimiting:PermitLimit"], out var p) && p > 0 ? p : 120;
+    options.AddFixedWindowLimiter("api", limiter =>
+    {
+        limiter.Window = TimeSpan.FromSeconds(60);
+        limiter.PermitLimit = permit;
+        limiter.QueueLimit = 0;
+    });
+});
 
 builder.Services.AddHttpLogging(options =>
 {
@@ -219,6 +233,7 @@ app.UseResponseCompression();
 app.UseHttpLogging();
 app.UseRouting();
 app.UseCors("Frontend");
+app.UseRateLimiter();
 
 app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }));
 app.MapGet("/health", () => Results.Ok("Healthy"));
@@ -239,7 +254,7 @@ app.MapGet("/health/db", async (StockTimeMachineDbContext db) =>
     }
 });
 
-app.MapControllers();
+app.MapControllers().RequireRateLimiting("api");
 
 app.Run();
 
