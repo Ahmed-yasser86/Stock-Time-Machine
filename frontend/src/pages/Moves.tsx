@@ -131,7 +131,10 @@ function useMovesStream(symbol: string, date: string, newsSource: NewsSource, no
       } catch {
         /* private mode: reattach simply won't survive refresh */
       }
-      es = new EventSource(`${API_BASE}/api/timemachine/moves/stream/${encodeURIComponent(jobId)}`);
+      es = new EventSource(
+        `${API_BASE}/api/timemachine/moves/stream/${encodeURIComponent(jobId)}`,
+        { withCredentials: true },
+      );
       es.addEventListener('stage', onStage);
       es.addEventListener('moves', onMoves);
       es.addEventListener('narratives', onNarratives);

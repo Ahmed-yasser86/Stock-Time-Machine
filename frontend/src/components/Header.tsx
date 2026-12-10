@@ -6,6 +6,7 @@ import { Badge } from './ui/badge';
 import { Separator } from './ui/separator';
 import { fmtDate } from '../lib/format';
 import { newsSourceLabel, type NewsSource } from '../types';
+import { useAuth } from './AuthGate';
 
 function ActiveInvestigation() {
   const { pathname } = useLocation();
@@ -30,6 +31,7 @@ function ActiveInvestigation() {
 
 export function Header() {
   const [open, setOpen] = useState(false);
+  const { username, signOut } = useAuth();
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     `rounded-md px-3 py-2 text-sm font-medium transition-colors ${
       isActive ? 'bg-accent text-fg' : 'text-fg-muted hover:bg-accent hover:text-fg'
@@ -67,6 +69,16 @@ export function Header() {
           <NavLink to="/methodology" className={linkCls}>
             Methodology
           </NavLink>
+          <span className="ml-2 flex items-center gap-2 border-l border-border pl-2 text-xs text-fg-dim">
+            <span className="font-mono">{username}</span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="underline decoration-dotted underline-offset-2 hover:text-fg"
+            >
+              Sign out
+            </button>
+          </span>
         </nav>
 
         <Button

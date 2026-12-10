@@ -26,6 +26,7 @@ public class StockTimeMachineDbContext : DbContext
     // databases the table needs a live CREATE TABLE (see plan notes).
     public DbSet<FilingSummaryRecord> FilingSummaries => Set<FilingSummaryRecord>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
+    public DbSet<AppUser> AppUsers => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -113,6 +114,16 @@ public class StockTimeMachineDbContext : DbContext
             e.Property(x => x.ArticleId).HasMaxLength(100);
             e.Property(x => x.Model).HasMaxLength(100);
             e.Property(x => x.TextHash).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<AppUser>(e =>
+        {
+            e.ToTable("AppUsers");
+            e.HasKey(u => u.Id);
+            e.Property(u => u.Id).HasMaxLength(64);
+            e.Property(u => u.Username).HasMaxLength(64);
+            e.Property(u => u.PasswordHash).HasMaxLength(200);
+            e.HasIndex(u => u.Username).IsUnique();
         });
 
         // Hype registry mapping (additive: no existing mapping altered).

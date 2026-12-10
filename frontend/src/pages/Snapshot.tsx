@@ -489,7 +489,7 @@ function useSnapshotStream(symbol: string, date: string, newsSource: NewsSource,
     const url =
       `${API_BASE}/api/timemachine/snapshot/stream?symbol=${encodeURIComponent(symbol)}` +
       `&date=${encodeURIComponent(date)}&newsSource=${encodeURIComponent(newsSource)}`;
-    const es = new EventSource(url);
+    const es = new EventSource(url, { withCredentials: true });
     let settled = false;
 
     const onStage = (e: Event) => {

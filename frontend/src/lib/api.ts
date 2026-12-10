@@ -37,6 +37,8 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let resp: Response;
   try {
     resp = await fetch(`${API_BASE}${path}`, {
+      // The session is an httpOnly cookie; cross-origin calls must opt in.
+      credentials: 'include',
       headers: { Accept: 'application/json' },
       ...options,
     });

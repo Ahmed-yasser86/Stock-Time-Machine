@@ -81,6 +81,7 @@ function useHypeStream(symbol: string, date: string, newsSource: NewsSource, non
 
     es = new EventSource(
       `${API_BASE}/api/timemachine/hype/signals/stream?symbol=${encodeURIComponent(symbol)}&date=${encodeURIComponent(date)}&newsSource=${encodeURIComponent(newsSource)}`,
+      { withCredentials: true },
     );
     es.addEventListener('stage', onStage);
     es.addEventListener('signals', onSignals);

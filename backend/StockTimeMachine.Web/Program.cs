@@ -1,3 +1,7 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +22,18 @@ builder.Host.UseSerilog((HostBuilderContext context, IServiceProvider services, 
 builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddAuthentication(JwtCookieAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, JwtCookieAuthenticationHandler>(
+        JwtCookieAuthenticationHandler.SchemeName, null);
+builder.Services.AddAuthorization(options =>
+{
+    // Private by default: public endpoints opt out with AllowAnonymous.
+    if (builder.Configuration.GetValue("Auth:RequireAuthentication", true))
+        options.FallbackPolicy = new AuthorizationPolicyBuilder()
+            .RequireAuthenticatedUser()
+            .Build();
+});
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 builder.Services.AddRateLimiter(options =>
 {
@@ -25,11 +41,18 @@ builder.Services.AddRateLimiter(options =>
     // Inbound throttle for the whole API surface: without it any client can
     // hammer the expensive endpoints (and the shared provider quotas).
     var permit = int.TryParse(builder.Configuration["RateLimiting:PermitLimit"], out var p) && p > 0 ? p : 120;
-    options.AddFixedWindowLimiter("api", limiter =>
+    // Per principal once authenticated (SEC-002), per IP otherwise.
+    options.AddPolicy("api", context =>
     {
-        limiter.Window = TimeSpan.FromSeconds(60);
-        limiter.PermitLimit = permit;
-        limiter.QueueLimit = 0;
+        var partition = context.User.Identity?.IsAuthenticated == true
+            ? "user:" + (context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "unknown")
+            : "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+        return RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
+        {
+            Window = TimeSpan.FromSeconds(60),
+            PermitLimit = permit,
+            QueueLimit = 0,
+        });
     });
 });
 
@@ -45,7 +68,9 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins("http://localhost:3000", "http://localhost:3001", "http://localhost:5173", "http://localhost:4173")
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              // The session cookie must travel with API calls and EventSource.
+              .AllowCredentials();
     });
 });
 
@@ -267,10 +292,13 @@ app.UseResponseCompression();
 app.UseHttpLogging();
 app.UseRouting();
 app.UseCors("Frontend");
+app.UseAuthentication();
 app.UseRateLimiter();
+app.UseAuthorization();
 
-app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }));
-app.MapGet("/health", () => Results.Ok("Healthy"));
+app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
+    .AllowAnonymous();
+app.MapGet("/health", () => Results.Ok("Healthy")).AllowAnonymous();
 // Readiness probe (compose healthcheck, K8s readinessProbe): the process is
 // up AND the cache database answers. Degraded DB => 503, never a silent
 // half-ready pod behind the load balancer.
@@ -286,7 +314,7 @@ app.MapGet("/health/db", async (StockTimeMachineDbContext db) =>
     {
         return Results.Json(new { status = "Unhealthy", database = "unreachable" }, statusCode: 503);
     }
-});
+}).AllowAnonymous();
 
 app.MapControllers().RequireRateLimiting("api");
 

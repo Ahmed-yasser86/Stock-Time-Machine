@@ -199,6 +199,9 @@ public class ApiContractTests : IClassFixture<ApiContractTests.Factory>
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            // Contract tests pin response shapes, not access control; the
+            // auth flow has its own factory (AuthApiTests) with it enabled.
+            builder.UseSetting("Auth:RequireAuthentication", "false");
             builder.ConfigureServices(services =>
             {
                 ReplaceDbContext<StockTimeMachineDbContext>(services);

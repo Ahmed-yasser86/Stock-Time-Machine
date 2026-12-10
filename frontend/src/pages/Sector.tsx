@@ -81,6 +81,7 @@ function useSectorStream(symbols: string, date: string, newsSource: NewsSource, 
 
     es = new EventSource(
       `${API_BASE}/api/timemachine/hype/sector/stream?symbols=${encodeURIComponent(symbols)}&date=${encodeURIComponent(date)}&newsSource=${encodeURIComponent(newsSource)}`,
+      { withCredentials: true },
     );
     es.addEventListener('stage', onStage);
     es.addEventListener('sector', onSector);

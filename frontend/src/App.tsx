@@ -16,10 +16,12 @@ import Hype from './pages/Hype';
 // route or screen is altered by its presence.
 import Sector from './pages/Sector';
 import { StageNav } from './components/StageNav';
+import { AuthGate } from './components/AuthGate';
 
 export default function App() {
   return (
     <BrowserRouter>
+      <AuthGate>
       <div className="flex min-h-screen flex-col bg-bg text-fg">
         <Header />
         <a
@@ -49,6 +51,7 @@ export default function App() {
         </main>
         <Footer />
       </div>
+      </AuthGate>
     </BrowserRouter>
   );
 }
