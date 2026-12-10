@@ -69,7 +69,20 @@ builder.Services.AddHttpClient<ISecEdgarProvider, SecEdgarProvider>((sp, client)
     // A false result leaves the header unset rather than crashing requests.
     client.DefaultRequestHeaders.UserAgent.TryParseAdd(userAgent);
 });
-builder.Services.AddHttpClient<IAlphaVantageProvider, AlphaVantageProvider>();
+builder.Services.AddHttpClient<AlphaVantageProvider>();
+builder.Services.AddHttpClient<TwelveDataProvider>();
+// Price source chain: Twelve Data first when configured, Alpha Vantage as the
+// fallback. Empty Twelve Data config keeps the previous behavior exactly.
+builder.Services.AddScoped<IAlphaVantageProvider>(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var alpha = sp.GetRequiredService<AlphaVantageProvider>();
+    if (string.IsNullOrWhiteSpace(config["TwelveData:ApiKey"]))
+        return alpha;
+    return new FallbackPriceProvider(
+        sp.GetRequiredService<TwelveDataProvider>(), alpha,
+        sp.GetRequiredService<ILogger<FallbackPriceProvider>>());
+});
 // GDELT can hang: bound the wait so one slow source can never stall an
 // investigation past the 504 handling.
 builder.Services.AddHttpClient(nameof(GdeltNewsProvider), client =>

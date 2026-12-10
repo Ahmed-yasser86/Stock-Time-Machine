@@ -1,7 +1,8 @@
 
 namespace StockTimeMachine;
 
-public interface IAlphaVantageProvider
+// Kept as the consumer-facing name; the actual source behind it is the
+// configured price chain (see FallbackPriceProvider).
+public interface IAlphaVantageProvider : IPriceProvider
 {
-    Task<IReadOnlyList<PricePoint>> GetDailyPrices(string symbol, DateOnly? asOfDate = null, int days = 365, CancellationToken ct = default);
 }
