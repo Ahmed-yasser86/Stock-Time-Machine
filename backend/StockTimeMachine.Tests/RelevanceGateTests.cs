@@ -114,13 +114,17 @@ public class RelevanceGateTests
         Assert.Equal(RelevanceDecisions.Uncertain, verdict.Decision);
         Assert.False(RelevanceService.PassesGate(new ArticleRelevance { Decision = verdict.Decision }));
     }
+    // Hermetic news transport: an empty canned response, never a real socket.
+    private static GdeltNewsProvider OfflineGdelt() =>
+        new(new HttpClient(new StubHttpMessageHandler("{\"articles\": []}")),
+            NullLogger<GdeltNewsProvider>.Instance,
+            new ConfigurationBuilder().Build());
+
     private static RelevanceService RuleOnlySut(StockTimeMachineDbContext db) =>
         new(new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             new DisabledGeminiStub(),
-            new GdeltNewsProvider(new HttpClient(),
-                NullLogger<GdeltNewsProvider>.Instance,
-                new ConfigurationBuilder().Build()),
+            OfflineGdelt(),
             NullLogger<RelevanceService>.Instance);
 
     // AI off: every candidate gets a real RULE verdict — full coverage, no
@@ -162,9 +166,7 @@ public class RelevanceGateTests
             {
                 new RelevanceVerdict { Id = "a1", Relevant = true, Category = "FINANCIAL", Confidence = 0.9, Reason = "R" },
             }),
-            new GdeltNewsProvider(new HttpClient(),
-                NullLogger<GdeltNewsProvider>.Instance,
-                new ConfigurationBuilder().Build()),
+            OfflineGdelt(),
             NullLogger<RelevanceService>.Instance);
 
         var map = await sut.ClassifyAsync("NFLX", new DateOnly(2026, 6, 15),
@@ -195,9 +197,7 @@ public class RelevanceGateTests
             {
                 new RelevanceVerdict { Id = "a1", Relevant = false, Category = "UNRELATED", Confidence = 0.9, Reason = "AI disagrees." },
             }),
-            new GdeltNewsProvider(new HttpClient(),
-                NullLogger<GdeltNewsProvider>.Instance,
-                new ConfigurationBuilder().Build()),
+            OfflineGdelt(),
             NullLogger<RelevanceService>.Instance);
 
         var map = await sut.ClassifyAsync("NFLX", new DateOnly(2026, 6, 15),
@@ -230,9 +230,7 @@ public class RelevanceGateTests
             {
                 new RelevanceVerdict { Id = "a1", Relevant = true, Category = "FINANCIAL", Confidence = 0.9, Reason = "AI judges relevant." },
             }),
-            new GdeltNewsProvider(new HttpClient(),
-                NullLogger<GdeltNewsProvider>.Instance,
-                new ConfigurationBuilder().Build()),
+            OfflineGdelt(),
             NullLogger<RelevanceService>.Instance);
 
         var map = await sut.ClassifyAsync("NFLX", new DateOnly(2026, 6, 15),

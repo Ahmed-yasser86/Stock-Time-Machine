@@ -17,6 +17,7 @@ builder.Host.UseSerilog((HostBuilderContext context, IServiceProvider services, 
 builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
 builder.Services.AddHttpLogging(options =>
 {
@@ -214,6 +215,7 @@ if (!builder.Environment.IsEnvironment("Testing"))
 // Single error pipeline: the middleware maps domain exceptions to
 // RFC 7807 ProblemDetails with the user-facing copy from the user stories.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseResponseCompression();
 app.UseHttpLogging();
 app.UseRouting();
 app.UseCors("Frontend");

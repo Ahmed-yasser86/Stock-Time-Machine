@@ -44,7 +44,7 @@ interface AlignedSeries {
 
 /** Index every pick to 100 on the first date ALL picks traded. Days missing
  * in any pick are dropped for every pick (disclosed, never interpolated). */
-function align(responses: { symbol: string; data: MovesResponse }[]): {
+function align(responses: { symbol: string; data: MovesResponse }[], order: string[]): {
   series: AlignedSeries[];
   commonDates: string[];
 } {
@@ -60,11 +60,13 @@ function align(responses: { symbol: string; data: MovesResponse }[]): {
     .filter(([, m]) => symbols.every((s) => m.has(s)))
     .map(([d]) => d)
     .sort();
-  const series: AlignedSeries[] = responses.map(({ symbol, data }, i) => {
-    const base = byDate.get(commonDates[0])?.get(symbol) ?? 0;
+  const series: AlignedSeries[] = responses.map(({ symbol, data }) => {
+    // A missing first common date would index every series to zero, which
+    // reads as a real flat line; callers must treat an empty result as empty.
+    const base = commonDates.length > 0 ? byDate.get(commonDates[0])?.get(symbol) ?? 0 : 0;
     return {
       symbol,
-      color: pickColor(i),
+      color: pickColor(order.indexOf(symbol)),
       droppedDays: data.windowPrices.length - commonDates.length,
       points: commonDates.map((d) => ({
         date: d,
@@ -253,7 +255,7 @@ export default function Compare() {
     .map((r, i) => ({ symbol: picks[i], r }))
     .filter((x) => x.r.isSuccess && !x.r.data.summary.sufficientHistory);
 
-  const { series, commonDates } = ready.length >= 2 ? align(ready) : { series: [], commonDates: [] };
+  const { series, commonDates } = ready.length >= 2 ? align(ready, picks) : { series: [], commonDates: [] };
   const rows = ready.length >= 2 ? commonDates.map((d, i) => {
     const row: Record<string, string | number> = { date: d };
     for (const s of series) row[s.symbol] = Number(s.points[i].value.toFixed(2));
@@ -415,10 +417,22 @@ export default function Compare() {
                   <p className="text-xs text-fg-dim">
                     {commonDates.length} shared trading days from {fmtDate(commonDates[0])} to{' '}
                     {fmtDate(commonDates[commonDates.length - 1])}. Days missing in any pick are
-                    dropped for all picks — never interpolated.
+                    dropped for all picks — never interpolated
+                    {series.some((s) => s.droppedDays > 0)
+                      ? ` (dropped: ${series.map((s) => `${s.symbol} ${s.droppedDays}`).join(', ')})`
+                      : ''}.
                   </p>
                 </CardHeader>
                 <CardContent>
+                  {commonDates.length === 0 ? (
+                    <Alert>
+                      <AlertTitle>No overlapping trading days</AlertTitle>
+                      <AlertDescription>
+                        These picks share no trading day inside the cutoff, so they cannot be aligned
+                        without interpolation. Try another date or another company.
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
                   <div className="h-80" role="img" aria-label={`Indexed closes for ${picks.join(', ')}`}>
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
@@ -450,6 +464,7 @@ export default function Compare() {
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -459,14 +474,17 @@ export default function Compare() {
                     <CardTitle className="text-base">Window stats per pick</CardTitle>
                     <MethodLink anchor="key-moves-last-100-trading-days" />
                   </div>
-                  <p className="text-xs text-fg-dim">Each pick's own 100-day summary (deterministic, same engine as Lens).</p>
+                  <p className="text-xs text-fg-dim">
+                    Each row summarizes that pick's own window (up to 100 trading days, deterministic, same engine as
+                    Lens) — not necessarily the shared period in the chart above.
+                  </p>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-border text-left text-xs text-fg-dim">
                         <th className="py-2 pr-4 font-medium">Pick</th>
-                        <th className="py-2 pr-4 font-medium">100-day return</th>
+                        <th className="py-2 pr-4 font-medium">Window return</th>
                         <th className="py-2 pr-4 font-medium">Volatility (ann.)</th>
                         <th className="py-2 pr-4 font-medium">Max drawdown</th>
                         <th className="py-2 pr-4 font-medium">Best day</th>
@@ -474,11 +492,17 @@ export default function Compare() {
                       </tr>
                     </thead>
                     <tbody>
-                      {ready.map(({ symbol, data }, i) => (
+                      {ready.map(({ symbol, data }) => (
                         <tr key={symbol} className="border-b border-border-subtle">
                           <td className="py-2 pr-4">
-                            <span className="font-mono font-medium" style={{ borderLeft: `4px solid ${pickColor(i)}`, paddingLeft: 8 }}>
+                            <span
+                              className="font-mono font-medium"
+                              style={{ borderLeft: `4px solid ${pickColor(picks.indexOf(symbol))}`, paddingLeft: 8 }}
+                            >
                               {symbol}
+                            </span>
+                            <span className="block text-xs text-fg-dim">
+                              {data.summary.tradingDays} trading days · {fmtDate(data.windowPrices[0]?.date)}–{fmtDate(data.windowPrices[data.windowPrices.length - 1]?.date)}
                             </span>
                           </td>
                           <td className="py-2 pr-4 font-mono tabular">
@@ -502,10 +526,11 @@ export default function Compare() {
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Shared move dates</CardTitle>
+                  <CardTitle className="text-base">Same-day top-5 moves</CardTitle>
                   <p className="text-xs text-fg-dim">
                     Calendar days in ≥2 picks' top-5. Same-day movement is co-occurrence, never
-                    joint causation — each move keeps its own evidence behind its lens link.
+                    joint causation — each move keeps its own evidence behind its lens link. A day
+                    marked “directions differ” moved in opposite directions across picks.
                   </p>
                 </CardHeader>
                 <CardContent>
@@ -517,7 +542,12 @@ export default function Compare() {
                     <ul className="space-y-2">
                       {sharedMoves.map(([d, items]) => (
                         <li key={d} className="rounded-lg border border-border p-3 text-sm">
-                          <p className="font-medium">{fmtDate(d)}</p>
+                          <p className="flex flex-wrap items-center gap-2 font-medium">
+                            {fmtDate(d)}
+                            {new Set(items.map((x) => Math.sign(x.move.dailyReturnPct))).size > 1 && (
+                              <Badge variant="outline">directions differ</Badge>
+                            )}
+                          </p>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {items.map(({ symbol, move }, j) => (
                               <Link
@@ -525,6 +555,7 @@ export default function Compare() {
                                 to={`/moves?symbol=${symbol}&date=${date}&newsSource=${newsSource}&move=${move.date}`}
                                 className={buttonVariants({ variant: 'outline', size: 'sm' })}
                               >
+                                <span aria-hidden="true">{move.dailyReturnPct > 0 ? '▲' : move.dailyReturnPct < 0 ? '▼' : '■'}</span>{' '}
                                 {symbol} {move.dailyReturnPct > 0 ? '+' : ''}
                                 {move.dailyReturnPct.toFixed(2)}%
                                 {move.flags.length > 0 ? ` · ${move.flags.join(', ')}` : ''}
@@ -592,7 +623,7 @@ export default function Compare() {
                         </p>
                       ))}
                       <p className="text-[11px] text-fg-dim">
-                        Weekly samples, oldest → newest. ● tense · ◐ normal · ○ calm · · warming/unknown. Color never carries meaning alone — hover any dot for date + label.
+                        Every 5th shared trading day, oldest → newest. ● tense · ◐ normal · ○ calm · · warming/unknown. Color never carries meaning alone — hover any dot for date + label.
                       </p>
                     </div>
                   </CardContent>

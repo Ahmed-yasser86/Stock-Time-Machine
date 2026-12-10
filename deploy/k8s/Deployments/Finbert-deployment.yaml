@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finbert-deployment
+  labels:
+    app: finbert
+spec:
+  # Single writer of the ReadWriteOnce weights cache: one replica, own pod.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: finbert
+  template:
+    metadata:
+      labels:
+        app: finbert
+    spec:
+      containers:
+      - name: finbert
+        image: stocksapp/finbert:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 5252
+        volumeMounts:
+        - name: hf-cache
+          mountPath: /cache/hf
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "3Gi"
+            cpu: "2000m"
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5252
+          initialDelaySeconds: 120
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+      volumes:
+      - name: hf-cache
+        persistentVolumeClaim:
+          claimName: finbert-hf-cache

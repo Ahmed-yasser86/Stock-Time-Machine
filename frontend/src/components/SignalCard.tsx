@@ -155,7 +155,7 @@ export function SignalCard({
             {signal.followedSummary && signal.followedSummary.casesWithReaction > 0 && (
               <p className="text-sm">
                 Across {signal.followedSummary.casesWithReaction} historical cases: median realized
-                5-day move {formatSignedPct(signal.followedSummary.medianMovePct)}; observed
+                move over recorded closes {formatSignedPct(signal.followedSummary.medianMovePct)}; observed
                 range {formatSignedPct(signal.followedSummary.observedLowPct)} to{' '}
                 {formatSignedPct(signal.followedSummary.observedHighPct)}. These are historical
                 outcomes, not a forecast for the current case.

@@ -116,6 +116,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         // is by filing day, not instant: filingDate <= asOfDate. See TemporalBoundary.
         var dayAfter = TemporalBoundary.StartOfDayAfterUtc(asOfDate);
         return await _db.SecFilings
+            .AsNoTracking()
             .Where(f => f.CompanySymbol == companySymbol.ToUpperInvariant() && f.FiledAt < dayAfter)
             .OrderByDescending(f => f.FiledAt)
             .ToListAsync(ct);
@@ -127,6 +128,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         // end-of-day D, which is inside the cutoff for selected date D.
         // Equivalent to bar-timestamp <= TemporalBoundary.GetCutoffUtc(asOfDate).
         return await _db.PricePoints
+            .AsNoTracking()
             .Where(p => p.CompanySymbol == companySymbol.ToUpperInvariant() && p.Date <= asOfDate)
             .OrderByDescending(p => p.Date)
             .Take(days)
@@ -143,6 +145,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         var cutoff = TemporalBoundary.GetCutoffUtc(asOfDate);
         var dayAfter = TemporalBoundary.StartOfDayAfterUtc(asOfDate);
         return await _db.NewsArticles
+            .AsNoTracking()
             .Where(n => n.CompanySymbol == companySymbol.ToUpperInvariant() && n.PublishedAt <= cutoff)
             // Day-granularity rows (GDELT Cloud stores story_date as midnight
             // UTC) must not leak via the Eastern-evening tail of the instant
@@ -156,6 +159,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
 
     public async Task<ArticleEmbedding?> GetEmbedding(string articleId, string model, CancellationToken ct = default) =>
         await _db.ArticleEmbeddings
+            .AsNoTracking()
             .FirstOrDefaultAsync(x => x.ArticleId == articleId && x.Model == model, ct);
 
     public async Task StoreEmbedding(ArticleEmbedding embedding, CancellationToken ct = default)
@@ -298,6 +302,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         var cutoff = TemporalBoundary.GetCutoffUtc(asOfDate);
         var dayAfter = TemporalBoundary.StartOfDayAfterUtc(asOfDate);
         var query = _db.NewsArticles
+            .AsNoTracking()
             .Where(n => n.CompanySymbol == companySymbol.ToUpperInvariant() && n.PublishedAt <= cutoff)
             // Calendar-day bound for GDELT Cloud day-granularity rows (see
             // overload above): story_date D+1 at midnight UTC must not leak
@@ -319,6 +324,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     public async Task<IReadOnlyList<PricePoint>> GetPriceRange(string companySymbol, DateOnly from, DateOnly to, CancellationToken ct = default)
     {
         return await _db.PricePoints
+            .AsNoTracking()
             .Where(p => p.CompanySymbol == companySymbol.ToUpperInvariant() && p.Date >= from && p.Date <= to)
             .OrderBy(p => p.Date)
             .ToListAsync(ct);
@@ -331,6 +337,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         // No take: the 30-day window already bounds the result, and outcome
         // sections must not silently drop filings from busy periods.
         return await _db.SecFilings
+            .AsNoTracking()
             .Where(f => f.CompanySymbol == companySymbol.ToUpperInvariant() && f.FiledAt >= fromDayAfter && f.FiledAt <= toCutoff)
             .OrderBy(f => f.FiledAt)
             .ToListAsync(ct);
@@ -340,6 +347,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     {
         var toDate = fromDate.AddDays(days);
         return await _db.PricePoints
+            .AsNoTracking()
             .Where(p => p.CompanySymbol == companySymbol.ToUpperInvariant() && p.Date > fromDate && p.Date <= toDate)
             .OrderBy(p => p.Date)
             .ToListAsync(ct);

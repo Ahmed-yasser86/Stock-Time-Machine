@@ -45,6 +45,8 @@ export function MovesTimeline({
   const min = values.length > 0 ? Math.min(...values) : 0;
   const max = values.length > 0 ? Math.max(...values) : 0;
   const pad = (max - min) * 0.1 || 1;
+  // Whole-dollar ticks collapse low-priced symbols into one repeated label.
+  const tickMoney = (v: number) => (max < 10 ? `$${v.toFixed(2)}` : max < 100 ? `$${v.toFixed(1)}` : `$${Math.round(v)}`);
   const closeByDate = new Map(asc.map((p) => [p.date, p.close]));
   const rankByDate = new Map(moves.map((m, i) => [m.date, i + 1]));
 
@@ -52,7 +54,7 @@ export function MovesTimeline({
     <div>
       <div
         role="img"
-        aria-label={`100 trading days ending ${fmtDate(decisionDate)} with ${moves.length} key movements marked`}
+        aria-label={`${asc.length} trading days ending ${fmtDate(decisionDate)} with ${moves.length} key movements marked`}
       >
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={asc} margin={{ top: 12, right: 8, bottom: 0, left: 0 }}>
@@ -67,7 +69,7 @@ export function MovesTimeline({
             />
             <YAxis
               domain={[min - pad, max + pad]}
-              tickFormatter={(v: number) => `$${Math.round(v)}`}
+              tickFormatter={tickMoney}
               tick={{ fill: '#646c7c', fontSize: 11 }}
               axisLine={false}
               tickLine={false}

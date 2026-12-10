@@ -23,11 +23,13 @@ export function PriceChart({
   color?: string;
   markers?: ChartMarker[];
 }) {
-  const asc = [...data].reverse();
+  const asc = [...data].sort((a, b) => (a.date < b.date ? -1 : 1));
   const values = asc.map((p) => p.close).filter((v) => Number.isFinite(v));
   const min = values.length > 0 ? Math.min(...values) : 0;
   const max = values.length > 0 ? Math.max(...values) : 0;
   const pad = (max - min) * 0.1 || 1;
+  // Whole-dollar ticks collapse low-priced symbols into one repeated label.
+  const tickMoney = (v: number) => (max < 10 ? `$${v.toFixed(2)}` : max < 100 ? `$${v.toFixed(1)}` : `$${Math.round(v)}`);
   const closeByDate = new Map(asc.map((p) => [p.date, p.close]));
   const plotted = markers.filter((m) => closeByDate.has(m.date));
 
@@ -46,7 +48,7 @@ export function PriceChart({
           />
           <YAxis
             domain={[min - pad, max + pad]}
-            tickFormatter={(v: number) => `$${Math.round(v)}`}
+            tickFormatter={tickMoney}
             tick={{ fill: '#646c7c', fontSize: 11 }}
             axisLine={false}
             tickLine={false}

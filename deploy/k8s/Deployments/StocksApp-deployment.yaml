@@ -37,33 +37,10 @@ spec:
               name: stocksapp-secret
               key: SA_PASSWORD
       containers:
-      # FinBERT sentiment sidecar (same pod = localhost, so the API default
-      # Nlp:Endpoint http://127.0.0.1:5252 needs no override). First start
-      # downloads ~440MB of weights into the hf-cache volume; later starts
-      # reuse it. Fail-soft: the API skips sentiment when unreachable.
-      - name: finbert
-        image: stocksapp/finbert:latest
-        imagePullPolicy: IfNotPresent
-        ports:
-        - containerPort: 5252
-        volumeMounts:
-        - name: hf-cache
-          mountPath: /cache/hf
-        resources:
-          requests:
-            memory: "1Gi"
-            cpu: "500m"
-          limits:
-            memory: "3Gi"
-            cpu: "2000m"
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 5252
-          initialDelaySeconds: 120
-          periodSeconds: 30
-          timeoutSeconds: 10
-          failureThreshold: 3
+      # FinBERT runs as its own single-replica Deployment (finbert-deployment)
+      # because its weights cache is a ReadWriteOnce volume; sharing it across
+      # API replicas blocks scheduling on a second node. Fail-soft: the API
+      # skips sentiment when the service is unreachable.
       - name: stocksapp
         # Replace with your registry (e.g. ghcr.io/<org>/stocksapp/api:<tag>).
         image: stocksapp/api:latest
@@ -79,6 +56,8 @@ spec:
             secretKeyRef:
               name: stocksapp-secret
               key: SA_PASSWORD
+        - name: Nlp__Endpoint
+          value: "http://finbert-service:5252"
         - name: ConnectionStrings__StockTimeMachineDb
           value: "Server=db-service,1433;Database=StockTimeMachineDb;User Id=sa;Password=$(SA_PASSWORD);TrustServerCertificate=True;Encrypt=False;MultipleActiveResultSets=True;"
         - name: Gemini__ApiKey
@@ -140,7 +119,3 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 3
           failureThreshold: 5
-      volumes:
-      - name: hf-cache
-        persistentVolumeClaim:
-          claimName: finbert-hf-cache

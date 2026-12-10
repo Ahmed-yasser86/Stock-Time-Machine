@@ -132,7 +132,7 @@ public class GdeltNewsProvider : INewsProvider, IRangeNewsSearcher
         string query, string symbol, string from, string to, DateTime cutoff, int maxRows, CancellationToken ct)
     {
         // Quoted multi-word queries reduce false positives (e.g. ticker "V").
-        var url = $"{_baseUrl}/doc/search?query={query}&format=json&startdatetime={from}&enddatetime={to}&maxrows={maxRows}&sort=datedesc";
+        var url = $"{_baseUrl}/doc/doc?query={query}&mode=artlist&format=json&startdatetime={from}&enddatetime={to}&maxrecords={maxRows}&sort=datedesc";
         if (!string.IsNullOrEmpty(_cloudApiKey))
             url += $"&key={Uri.EscapeDataString(_cloudApiKey)}";
 
@@ -225,6 +225,8 @@ public class GdeltNewsProvider : INewsProvider, IRangeNewsSearcher
 
     private static readonly string[] DateFormats =
     {
+        // DOC API seendate carries a trailing Z ("20260615T120000Z").
+        "yyyyMMddTHHmmssZ",
         "yyyyMMddTHHmmss",
         "yyyy-MM-dd HH:mm:ss",
         "yyyy-MM-ddTHH:mm:ssZ",
