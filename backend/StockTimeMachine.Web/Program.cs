@@ -66,15 +66,22 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddHttpLogging(options =>
 {
-    options.LoggingFields = Microsoft.AspNetCore.HttpLogging.HttpLoggingFields.RequestPropertiesAndHeaders |
-                            Microsoft.AspNetCore.HttpLogging.HttpLoggingFields.ResponsePropertiesAndHeaders;
+    // Method, path and status only: headers carry cookies, bearer tokens and
+    // client fingerprints and must never reach the logs.
+    options.LoggingFields = HttpLoggingFields.RequestMethod |
+                            HttpLoggingFields.RequestPath |
+                            HttpLoggingFields.ResponseStatusCode;
 });
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-        policy.WithOrigins("http://localhost:3000", "http://localhost:3001", "http://localhost:5173", "http://localhost:4173")
+        // Origins are deployment configuration, not a baked-in localhost list.
+        var origins = (builder.Configuration["Cors:AllowedOrigins"]
+                       ?? "http://localhost:3000,http://localhost:3001,http://localhost:5173,http://localhost:4173")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        policy.WithOrigins(origins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               // The session cookie must travel with API calls and EventSource.
