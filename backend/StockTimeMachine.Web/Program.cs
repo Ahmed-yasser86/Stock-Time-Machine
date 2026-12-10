@@ -212,7 +212,13 @@ if (!builder.Environment.IsEnvironment("Testing"))
         {
             try
             {
-                await timeMachineDb.Database.EnsureCreatedAsync();
+                // Relational stores are versioned by migrations (the schema is
+                // baselined on existing databases); non-relational test
+                // providers only need the model created.
+                if (timeMachineDb.Database.IsRelational())
+                    await timeMachineDb.Database.MigrateAsync();
+                else
+                    await timeMachineDb.Database.EnsureCreatedAsync();
                 if (attempt > 1)
                     logger.LogInformation("Database became available after {Attempts} attempts", attempt);
                 break;

@@ -19,6 +19,9 @@ public class InvestigationJob
     public string? Error { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    // Optimistic concurrency token: two writers (runner, reaper, stream) can
+    // race the same transition; the loser gets DbUpdateConcurrencyException.
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }
 
 public class JobStage

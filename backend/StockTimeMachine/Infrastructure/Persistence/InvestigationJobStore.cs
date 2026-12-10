@@ -39,7 +39,23 @@ public class InvestigationJobStore : IInvestigationJobStore
         stage.AtUtc = DateTime.UtcNow;
         job.Stages.Add(stage);
         job.UpdatedAtUtc = stage.AtUtc;
-        await _db.SaveChangesAsync(ct);
+        await TrySaveAsync(id, ct);
+    }
+
+    // Concurrency token guard: a transition that lost the race (reaper vs
+    // runner, two replicas) must report failure instead of overwriting.
+    private async Task<bool> TrySaveAsync(string id, CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _logger.LogWarning("Investigation job {Job} changed concurrently; this write lost the race", id);
+            return false;
+        }
     }
 
     public async Task<bool> CompleteAsync(string id, string movesJson, string narrativesJson, CancellationToken ct = default)
@@ -51,8 +67,7 @@ public class InvestigationJobStore : IInvestigationJobStore
         job.MovesJson = movesJson;
         job.NarrativesJson = narrativesJson;
         job.UpdatedAtUtc = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
-        return true;
+        return await TrySaveAsync(id, ct);
     }
 
     // Backfill writer (reason: regulatory methodology migration must rewrite
@@ -65,8 +80,7 @@ public class InvestigationJobStore : IInvestigationJobStore
             return false;
         job.MovesJson = movesJson;
         job.UpdatedAtUtc = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
-        return true;
+        return await TrySaveAsync(id, ct);
     }
 
     public async Task<bool> FailAsync(string id, string status, string? error, CancellationToken ct = default)
@@ -79,7 +93,8 @@ public class InvestigationJobStore : IInvestigationJobStore
         job.Status = status;
         job.Error = error;
         job.UpdatedAtUtc = DateTime.UtcNow;
-        await _db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(id, ct))
+            return false;
         _logger.LogWarning("Investigation job {Job} marked {Status}: {Error}", id, status, error);
         return true;
     }

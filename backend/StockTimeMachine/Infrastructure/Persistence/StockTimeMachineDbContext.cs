@@ -35,6 +35,7 @@ public class StockTimeMachineDbContext : DbContext
             e.Property(j => j.CompanySymbol).HasMaxLength(10);
             e.Property(j => j.NewsSource).HasMaxLength(32);
             e.Property(j => j.Status).HasMaxLength(16);
+            e.Property(j => j.RowVersion).IsRowVersion();
             e.OwnsMany(j => j.Stages, s =>
             {
                 s.ToTable("InvestigationJobStages");
