@@ -60,6 +60,24 @@ public class HistoricalDateTests
         var tomorrow = new DateOnly(2020, 6, 16);
         Assert.Throws<InvalidHistoricalDateException>(() => HistoricalDate.Create(tomorrow, reference));
     }
+
+    [Fact]
+    public void Create_BeforeMinimumSupportedDate_ShouldThrow()
+    {
+        // Market data never predates the modern electronic record: a date
+        // before the supported floor is a client error, not a lookup miss.
+        var tooOld = new DateOnly(1899, 12, 31);
+        Assert.Throws<InvalidHistoricalDateException>(
+            () => HistoricalDate.Create(tooOld, new DateOnly(2025, 1, 1)));
+    }
+
+    [Fact]
+    public void Create_AtMinimumSupportedDate_ShouldSucceed()
+    {
+        var oldest = new DateOnly(1900, 1, 1);
+        var result = HistoricalDate.Create(oldest, new DateOnly(2025, 1, 1));
+        Assert.Equal(oldest, result.Date);
+    }
 }
 
 public class CompanyTests

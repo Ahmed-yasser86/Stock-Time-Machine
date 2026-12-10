@@ -23,4 +23,20 @@ public class ApiRateLimitTests : IClassFixture<ApiContractTests.Factory>
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
     }
+
+    [Fact]
+    public async Task RejectedRequest_CarriesRetryAfter()
+    {
+        var factory = _factory.WithWebHostBuilder(b => b.UseSetting("RateLimiting:PermitLimit", "1"));
+        var client = factory.CreateClient();
+
+        await client.GetAsync("/api/timemachine/health");
+        var second = await client.GetAsync("/api/timemachine/health");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+        // A throttled client needs to know when to retry.
+        Assert.True(second.Headers.TryGetValues("Retry-After", out var values),
+            "429 response must carry Retry-After");
+        Assert.True(int.TryParse(values!.First(), out var seconds) && seconds >= 0);
+    }
 }

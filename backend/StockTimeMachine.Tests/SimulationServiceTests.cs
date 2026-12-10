@@ -175,6 +175,37 @@ public class SimulationServiceTests
     }
 
     [Fact]
+    public async Task Run_AmountBeyondMaximum_ShouldThrow()
+    {
+        // A wildly large amount would overflow the decimal share/value math
+        // downstream; reject it as a client error at the boundary instead.
+        await _db.PricePoints.AddAsync(new PricePoint
+        {
+            CompanySymbol = "TSLA", Date = new DateOnly(2020, 1, 15),
+            Close = 100m, Open = 99m, High = 101m, Low = 98m, Volume = 1000
+        });
+        await _db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<InvalidHistoricalDateException>(
+            () => _sut.Run("TSLA", new DateOnly(2020, 1, 15), 1_000_000_000_001m));
+    }
+
+    [Fact]
+    public async Task Run_AmountAtMaximum_ShouldSucceed()
+    {
+        await _db.PricePoints.AddAsync(new PricePoint
+        {
+            CompanySymbol = "TSLA", Date = new DateOnly(2020, 1, 15),
+            Close = 100m, Open = 99m, High = 101m, Low = 98m, Volume = 1000
+        });
+        await _db.SaveChangesAsync();
+
+        var result = await _sut.Run("TSLA", new DateOnly(2020, 1, 15), 1_000_000_000_000m);
+
+        Assert.Equal(1_000_000_000_000m, result.InvestmentAmount);
+    }
+
+    [Fact]
     public async Task Run_WhenExitDateMissing_ShouldUseLatestAvailablePrice()
     {
         await _db.PricePoints.AddRangeAsync(

@@ -4,6 +4,10 @@ namespace StockTimeMachine;
 
 public class SimulationService : ISimulationService
 {
+    // Beyond this the decimal share/value arithmetic can overflow; a bigger
+    // amount is invalid input, not a silent wrap.
+    public const decimal MaximumInvestmentAmount = 1_000_000_000_000m;
+
     private readonly IPriceRepository _prices;
     private readonly ILogger<SimulationService> _logger;
 
@@ -19,6 +23,8 @@ public class SimulationService : ISimulationService
             throw new InvalidHistoricalDateException("Symbol is required.");
         if (investmentAmount <= 0)
             throw new InvalidHistoricalDateException("Amount must be greater than zero.");
+        if (investmentAmount > MaximumInvestmentAmount)
+            throw new InvalidHistoricalDateException($"Amount must not exceed {MaximumInvestmentAmount:N0}.");
 
         var entry = HistoricalDate.Create(entryDate);
         var normalizedSymbol = symbol.Trim().ToUpperInvariant();

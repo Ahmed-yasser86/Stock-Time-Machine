@@ -38,6 +38,14 @@ builder.Services.AddResponseCompression(options => options.EnableForHttps = true
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Tell a throttled client when to retry instead of a bare 429.
+    options.OnRejected = (context, _) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            context.HttpContext.Response.Headers.RetryAfter =
+                ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return ValueTask.CompletedTask;
+    };
     // Inbound throttle for the whole API surface: without it any client can
     // hammer the expensive endpoints (and the shared provider quotas).
     var permit = int.TryParse(builder.Configuration["RateLimiting:PermitLimit"], out var p) && p > 0 ? p : 120;
@@ -285,6 +293,11 @@ if (!builder.Environment.IsEnvironment("Testing"))
     }
 }
 
+// Baseline browser-hardening headers on every response, including errors.
+// Registered outermost so the error pipeline cannot bypass it.
+app.UseMiddleware<SecurityHeadersMiddleware>();
+// Reject oversized request bodies before anything buffers them.
+app.UseMiddleware<RequestSizeLimitMiddleware>();
 // Single error pipeline: the middleware maps domain exceptions to
 // RFC 7807 ProblemDetails with the user-facing copy from the user stories.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
