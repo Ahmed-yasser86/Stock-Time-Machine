@@ -17,7 +17,6 @@ public class InvestigationJobRunner : IInvestigationJobRunner
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeSpan _timeout;
-    private readonly TimeSpan _retention;
     private readonly ILogger<InvestigationJobRunner> _logger;
     private readonly JobCapacityGate _capacity;
     private readonly ConcurrentDictionary<string, (Task Task, CancellationTokenSource Cts)> _running = new();
@@ -33,10 +32,6 @@ public class InvestigationJobRunner : IInvestigationJobRunner
             System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var m) && m > 0 ? m : 60;
         _timeout = TimeSpan.FromMinutes(minutes);
-        var days = double.TryParse(config["Jobs:RetentionDays"],
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0 ? d : 7;
-        _retention = TimeSpan.FromDays(days);
         var maxConcurrent = int.TryParse(config["Jobs:MaxConcurrent"], out var mc) && mc > 0 ? mc : 2;
         _capacity = new JobCapacityGate(maxConcurrent);
         _logger = logger;
@@ -66,7 +61,6 @@ public class InvestigationJobRunner : IInvestigationJobRunner
                 NewsSource = selected,
                 Status = JobStatuses.Running,
             }, ct);
-            await store.PruneAsync(_retention, ct);
 
             var cts = new CancellationTokenSource(_timeout);
             var task = RunPipelineAsync(job.Id, normalized, asOfDate, selected, cts.Token);

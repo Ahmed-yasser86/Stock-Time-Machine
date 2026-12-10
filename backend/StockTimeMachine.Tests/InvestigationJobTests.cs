@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 using StockTimeMachine;
+using StockTimeMachine.Web.Hosting;
 
 namespace StockTimeMachine.Tests;
 
@@ -306,6 +308,82 @@ public class InvestigationJobTests
 
         var job = await h.Store.GetAsync(created.Id);
         Assert.Equal(JobStatuses.Timeout, job!.Status);
+    }
+
+    private sealed class CountingJobStore : IInvestigationJobStore
+    {
+        private readonly IInvestigationJobStore _inner;
+        public CountingJobStore(IInvestigationJobStore inner) => _inner = inner;
+
+        public int Prunes { get; private set; }
+        public int Reaps { get; private set; }
+
+        public Task<InvestigationJob> CreateAsync(InvestigationJob job, CancellationToken ct = default) => _inner.CreateAsync(job, ct);
+        public Task<InvestigationJob?> GetAsync(string id, CancellationToken ct = default) => _inner.GetAsync(id, ct);
+        public Task AppendStageAsync(string id, JobStage stage, CancellationToken ct = default) => _inner.AppendStageAsync(id, stage, ct);
+        public Task<bool> CompleteAsync(string id, string movesJson, string narrativesJson, CancellationToken ct = default) => _inner.CompleteAsync(id, movesJson, narrativesJson, ct);
+        public Task<bool> UpdateMovesJsonAsync(string id, string movesJson, CancellationToken ct = default) => _inner.UpdateMovesJsonAsync(id, movesJson, ct);
+        public Task<bool> FailAsync(string id, string status, string? error, CancellationToken ct = default) => _inner.FailAsync(id, status, error, ct);
+        public Task ReapStaleAsync(TimeSpan timeout, CancellationToken ct = default)
+        {
+            Reaps++;
+            return _inner.ReapStaleAsync(timeout, ct);
+        }
+        public Task PruneAsync(TimeSpan retention, CancellationToken ct = default)
+        {
+            Prunes++;
+            return _inner.PruneAsync(retention, ct);
+        }
+        public Task<IReadOnlyList<InvestigationJob>> ListForBackfillAsync(int skip, int take, CancellationToken ct = default) =>
+            _inner.ListForBackfillAsync(skip, take, ct);
+    }
+
+    [Fact]
+    public async Task Start_DoesNotPruneOnTheRequestPath()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        StockTimeMachineDbContext NewDb() => new(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+        var store = new CountingJobStore(
+            new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance));
+        var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
+        {
+            [typeof(IInvestigationJobStore)] = store,
+            [typeof(IMoveDetectionService)] = new FastMoves(),
+            [typeof(INarrativeService)] = new FastNarratives(),
+        }));
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jobs:TimeoutMinutes"] = "60",
+        }).Build();
+        var runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+
+        await runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);
+
+        Assert.Equal(0, store.Prunes);
+    }
+
+    [Fact]
+    public async Task Maintenance_RunOnce_ReapsAndPrunes()
+    {
+        var store = new Mock<IInvestigationJobStore>();
+        var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
+        {
+            [typeof(IInvestigationJobStore)] = store.Object,
+        }));
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jobs:TimeoutMinutes"] = "30",
+            ["Jobs:RetentionDays"] = "3",
+        }).Build();
+        var sut = new InvestigationJobMaintenanceService(factory, config,
+            NullLogger<InvestigationJobMaintenanceService>.Instance);
+
+        await sut.RunOnceAsync(CancellationToken.None);
+
+        store.Verify(s => s.ReapStaleAsync(TimeSpan.FromMinutes(30), It.IsAny<CancellationToken>()), Times.Once);
+        store.Verify(s => s.PruneAsync(TimeSpan.FromDays(3), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

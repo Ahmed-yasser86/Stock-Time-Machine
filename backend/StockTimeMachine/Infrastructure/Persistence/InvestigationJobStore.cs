@@ -118,8 +118,18 @@ public class InvestigationJobStore : IInvestigationJobStore
         }
         if (stale.Count > 0)
         {
-            await _db.SaveChangesAsync(ct);
-            _logger.LogWarning("Reaped {Count} stale investigation jobs as timed out", stale.Count);
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+                _logger.LogWarning("Reaped {Count} stale investigation jobs as timed out", stale.Count);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another replica or the runner reached the rows first; the
+                // next maintenance pass sees the settled state.
+                _db.ChangeTracker.Clear();
+                _logger.LogInformation("Stale-job reap lost a concurrency race; retrying next pass");
+            }
         }
     }
 

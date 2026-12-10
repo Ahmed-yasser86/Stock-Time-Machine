@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Serilog;
 using StockTimeMachine;
 using StockTimeMachine.Integrations;
+using StockTimeMachine.Web.Hosting;
 using StockTimeMachine.Web.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -192,6 +193,9 @@ builder.Services.AddScoped<IHypeCaseIndexer, HypeCaseIndexer>();
 // before the brief pipeline ever sees it).
 builder.Services.AddScoped<IHypeFilingService, HypeFilingService>();
 builder.Services.AddSingleton<IInvestigationJobRunner, InvestigationJobRunner>();
+// Job-table housekeeping (stale-job reaping, retention pruning) runs at
+// startup and on a timer instead of inside the create request.
+builder.Services.AddHostedService<InvestigationJobMaintenanceService>();
 builder.Services.AddScoped<ICopilotService, CopilotService>();
 
 // Retail-discussion surface (Arctic Shift: keyless community Reddit archive).
