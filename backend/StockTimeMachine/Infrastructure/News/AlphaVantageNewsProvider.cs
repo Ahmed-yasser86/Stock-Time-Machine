@@ -13,6 +13,7 @@ public class AlphaVantageNewsProvider : INewsProvider
     private readonly ILogger<AlphaVantageNewsProvider> _logger;
     private readonly string _apiKey;
     private readonly string _baseUrl;
+    private readonly AdaptiveRateLimiter _limiter;
 
     public AlphaVantageNewsProvider(HttpClient http, ILogger<AlphaVantageNewsProvider> logger, IConfiguration config)
     {
@@ -21,6 +22,7 @@ public class AlphaVantageNewsProvider : INewsProvider
         // Server-side only. Never logged, never returned in API responses.
         _apiKey = config["AlphaVantage:ApiKey"] ?? "";
         _baseUrl = config["AlphaVantage:BaseUrl"] ?? "https://www.alphavantage.co/query";
+        _limiter = RateLimiterRegistry.Get("alphavantage", config);
     }
 
     public async Task<IReadOnlyList<NewsArticle>> SearchAsync(string symbol, DateOnly cutoffDate, CancellationToken ct = default)
@@ -40,8 +42,16 @@ public class AlphaVantageNewsProvider : INewsProvider
 
         try
         {
+            await _limiter.AcquireAsync(0, ct);
             using var resp = await _http.GetAsync(url, ct);
+            if ((int)resp.StatusCode == 429)
+            {
+                var pause = _limiter.ReportThrottled(RateLimitHeaders.ParseRetryAfter(resp.Headers));
+                _logger.LogWarning("Alpha Vantage throttled {Symbol}; backing off {Pause}", symbol, pause);
+                return Array.Empty<NewsArticle>();
+            }
             resp.EnsureSuccessStatusCode();
+            _limiter.ReportSuccess();
 
             var json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);

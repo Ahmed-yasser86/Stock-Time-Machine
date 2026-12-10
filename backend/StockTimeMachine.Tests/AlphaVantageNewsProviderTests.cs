@@ -98,4 +98,48 @@ public class AlphaVantageNewsProviderTests
 
         Assert.Empty(result);
     }
+
+    [Fact]
+    public async Task SearchAsync_Throttled_ReportsToTheSharedLimiter()
+    {
+        RateLimiterRegistry.Reset();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AlphaVantage:ApiKey"] = "test",
+            ["RateLimits:alphavantage:InitialDelayMs"] = "0",
+        }).Build();
+        var limiter = RateLimiterRegistry.Get("alphavantage", config);
+        var provider = new AlphaVantageNewsProvider(
+            new HttpClient(new StubHttpMessageHandler("", System.Net.HttpStatusCode.TooManyRequests)),
+            NullLogger<AlphaVantageNewsProvider>.Instance,
+            config);
+
+        await provider.SearchAsync("TSLA", new DateOnly(2020, 1, 15));
+
+        Assert.True(limiter.Recent429s > 0, "a 429 must feed the limiter's backoff");
+        RateLimiterRegistry.Reset();
+    }
+
+    [Fact]
+    public async Task SearchAsync_SpacesCallsByTheLimiterPolicy()
+    {
+        RateLimiterRegistry.Reset();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["AlphaVantage:ApiKey"] = "test",
+            ["RateLimits:alphavantage:InitialDelayMs"] = "500",
+        }).Build();
+        var provider = new AlphaVantageNewsProvider(
+            new HttpClient(new StubHttpMessageHandler("{\"feed\": []}")),
+            NullLogger<AlphaVantageNewsProvider>.Instance,
+            config);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await provider.SearchAsync("TSLA", new DateOnly(2020, 1, 15));
+        await provider.SearchAsync("TSLA", new DateOnly(2020, 1, 15));
+        sw.Stop();
+
+        Assert.True(sw.Elapsed >= TimeSpan.FromMilliseconds(400), $"only spaced {sw.Elapsed}");
+        RateLimiterRegistry.Reset();
+    }
 }

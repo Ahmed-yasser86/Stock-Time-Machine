@@ -10,14 +10,29 @@ public class SecEdgarProvider : ISecEdgarProvider
     private readonly HttpClient _http;
     private readonly ILogger<SecEdgarProvider> _logger;
     private readonly string _baseUrl;
+    private readonly AdaptiveRateLimiter _limiter;
 
     public SecEdgarProvider(HttpClient http, ILogger<SecEdgarProvider> logger, IConfiguration config)
     {
         _http = http;
         _logger = logger;
         _baseUrl = (config["SecEdgar:BaseUrl"] ?? "https://data.sec.gov").TrimEnd('/');
+        _limiter = RateLimiterRegistry.Get("sec-edgar", config);
         // User-Agent is configured on the HttpClient (Program.cs, from
         // SecEdgar:UserAgent). SEC requires a contact address; never hardcode one here.
+    }
+
+    // Every SEC request shares the limiter's rhythm; a 429 feeds its backoff
+    // instead of being retried blindly.
+    private async Task<HttpResponseMessage> SendAsync(string url, CancellationToken ct)
+    {
+        await _limiter.AcquireAsync(0, ct);
+        var response = await _http.GetAsync(url, ct);
+        if ((int)response.StatusCode == 429)
+            _limiter.ReportThrottled(RateLimitHeaders.ParseRetryAfter(response.Headers));
+        else if (response.IsSuccessStatusCode)
+            _limiter.ReportSuccess();
+        return response;
     }
 
     public async Task<IReadOnlyList<SecFiling>> GetCompanyFilings(string cik, DateOnly? asOfDate = null, CancellationToken ct = default)
@@ -30,7 +45,7 @@ public class SecEdgarProvider : ISecEdgarProvider
         string json;
         try
         {
-            using var response = await _http.GetAsync(url, ct);
+            using var response = await SendAsync(url, ct);
             if ((int)response.StatusCode == 429)
                 throw new RateLimitExceededException("SEC EDGAR rate limit exceeded.");
             response.EnsureSuccessStatusCode();
@@ -127,7 +142,7 @@ public class SecEdgarProvider : ISecEdgarProvider
         string json;
         try
         {
-            using var response = await _http.GetAsync(url, ct);
+            using var response = await SendAsync(url, ct);
             if ((int)response.StatusCode == 429)
                 throw new RateLimitExceededException("SEC EDGAR rate limit exceeded.");
             response.EnsureSuccessStatusCode();

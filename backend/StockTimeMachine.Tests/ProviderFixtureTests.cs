@@ -188,6 +188,23 @@ public class ProviderFixtureTests
             () => provider.GetCompanyFilings("1318605", new DateOnly(2020, 1, 15)));
     }
 
+    [Fact]
+    public async Task SecEdgar_Http429_ReportsToTheSharedLimiter()
+    {
+        RateLimiterRegistry.Reset();
+        var config = SecConfig();
+        var limiter = RateLimiterRegistry.Get("sec-edgar", config);
+        var provider = new SecEdgarProvider(
+            new HttpClient(new StubHttpMessageHandler("{}", HttpStatusCode.TooManyRequests)),
+            NullLogger<SecEdgarProvider>.Instance, config);
+
+        await Assert.ThrowsAsync<RateLimitExceededException>(
+            () => provider.GetCompanyFilings("1318605", new DateOnly(2020, 1, 15)));
+
+        Assert.True(limiter.Recent429s > 0, "a 429 must feed the limiter's backoff");
+        RateLimiterRegistry.Reset();
+    }
+
     private static IConfiguration CloudConfig() =>
         Config(("Gdelt:ApiKey", "test-key"), ("Gdelt:CloudBaseUrl", "https://gdeltcloud.com"));
 
