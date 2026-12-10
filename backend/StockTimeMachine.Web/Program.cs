@@ -92,6 +92,8 @@ builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
     )
 );
 
+builder.Services.AddScoped<StockTimeMachine.Web.Health.IDatabaseHealthProbe, StockTimeMachine.Web.Health.DatabaseHealthProbe>();
+
 // SEC EDGAR requires a contact User-Agent on every request. Configured via
 // SecEdgar:UserAgent — never hardcoded.
 builder.Services.AddHttpClient<ISecEdgarProvider, SecEdgarProvider>((sp, client) =>
@@ -312,6 +314,23 @@ app.UseAuthorization();
 app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
     .AllowAnonymous();
 app.MapGet("/health", () => Results.Ok("Healthy")).AllowAnonymous();
+// Liveness: the process answers. Never touches downstream state.
+app.MapGet("/health/live", () => Results.Ok(new { status = "Healthy" })).AllowAnonymous();
+// Readiness: the process is up AND its data store answers. A pod that cannot
+// reach the database must not receive traffic; it reports 503 until it can.
+app.MapGet("/health/ready", async (StockTimeMachine.Web.Health.IDatabaseHealthProbe probe, CancellationToken ct) =>
+{
+    try
+    {
+        return await probe.CanConnectAsync(ct)
+            ? Results.Ok(new { status = "Healthy", database = "reachable" })
+            : Results.Json(new { status = "Unhealthy", database = "unreachable" }, statusCode: 503);
+    }
+    catch
+    {
+        return Results.Json(new { status = "Unhealthy", database = "unreachable" }, statusCode: 503);
+    }
+}).AllowAnonymous();
 // Readiness probe (compose healthcheck, K8s readinessProbe): the process is
 // up AND the cache database answers. Degraded DB => 503, never a silent
 // half-ready pod behind the load balancer.
