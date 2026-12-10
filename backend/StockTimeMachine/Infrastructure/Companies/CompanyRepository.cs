@@ -16,19 +16,24 @@ public class CompanyRepository : ICompanyRepository
 
     public async Task<Company?> GetBySymbol(string symbol, CancellationToken ct = default)
     {
-        return await _db.Companies.FirstOrDefaultAsync(c => c.Symbol == symbol.ToUpperInvariant(), ct);
+        return await _db.Companies
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Symbol == symbol.ToUpperInvariant(), ct);
     }
 
     public async Task<Company?> GetByCik(string cik, CancellationToken ct = default)
     {
         var normalized = NormalizeCik(cik);
-        return await _db.Companies.FirstOrDefaultAsync(c => c.Cik == cik || c.Cik == normalized, ct);
+        return await _db.Companies
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Cik == cik || c.Cik == normalized, ct);
     }
 
     public async Task<IReadOnlyList<Company>> Search(string query, CancellationToken ct = default)
     {
         var q = query.Trim().ToUpperInvariant();
         return await _db.Companies
+            .AsNoTracking()
             .Where(c => c.Symbol.ToUpper().Contains(q) || c.Name.ToUpper().Contains(q))
             .OrderBy(c => c.Symbol)
             .ToListAsync(ct);

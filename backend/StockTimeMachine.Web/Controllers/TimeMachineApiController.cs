@@ -117,12 +117,16 @@ public class TimeMachineApiController : ControllerBase
         try
         {
             var response = await BuildSnapshotResponse(symbol, parsedDate, selectedNewsSource, selectedSections, progress, ct);
+            await progress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "snapshot", response, ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Snapshot stream failed for {Symbol} on {Date}", symbol, parsedDate);
+            // Drain first: the stage writer and this error event share the
+            // response stream.
+            await progress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "error", new { detail = "Something went wrong. Please try again." }, ct);
         }
     }

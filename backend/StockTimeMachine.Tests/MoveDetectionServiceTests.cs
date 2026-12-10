@@ -53,6 +53,7 @@ public class MoveDetectionServiceTests
             social ?? Array.Empty<ISocialSignalProvider>(),
             sentiment ?? new DisabledSentimentStub(),
             relevance ?? new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<MoveDetectionService>.Instance);
 
     // 40 flat days at 100, then a +15% spike on high volume, then flat at 115.
@@ -416,6 +417,7 @@ public class MoveDetectionServiceTests
         public Task StoreSentiments(IEnumerable<ArticleSentiment> rows, CancellationToken ct = default) => _inner.StoreSentiments(rows, ct);
         // Decorator addition (reason: hype filing summaries persistence).
         public Task<FilingSummaryRecord?> GetFilingSummary(string accession, CancellationToken ct = default) => _inner.GetFilingSummary(accession, ct);
+        public Task<IReadOnlyDictionary<string, FilingSummaryRecord>> GetFilingSummaries(IEnumerable<string> accessions, CancellationToken ct = default) => _inner.GetFilingSummaries(accessions, ct);
         public Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default) => _inner.StoreFilingSummary(row, ct);
         public Task StorePrices(string s, IEnumerable<PricePoint> p, CancellationToken ct = default) => _inner.StorePrices(s, p, ct);
         public Task StoreNews(string s, IEnumerable<NewsArticle> n, CancellationToken ct = default) => _inner.StoreNews(s, n, ct);
@@ -436,6 +438,7 @@ public class MoveDetectionServiceTests
             Array.Empty<ISocialSignalProvider>(),
             new DisabledSentimentStub(),
             new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<MoveDetectionService>.Instance);
 
         var window = await sut.GetMoves("TSLA", new DateOnly(2020, 2, 20));

@@ -46,30 +46,21 @@ public static class SseWriter
         await response.Body.FlushAsync(ct);
     }
 
-    // Stage-progress adapter shared by the live streams: services report
-    // sequentially, and the callback blocks briefly to preserve wire order
-    // (same semantics as the per-controller adapters this replaces), with
-    // one hardening the originals lacked: Progress<T> invokes the callback
-    // on the thread pool, so a write racing a disconnected or finished
-    // response (IOException, ObjectDisposedException) would surface as an
-    // unhandled threadpool exception and crash the host. A dead client is
-    // not an application failure, so this fire-and-forget sink swallows
-    // everything; the service still observes `ct` itself.
-    public static IProgress<SnapshotProgress> StageProgress(HttpResponse response, CancellationToken ct) =>
-        new Progress<SnapshotProgress>(stage =>
+    // Stage-progress adapter shared by the live streams: reports preserve
+    // wire order through one queued writer instead of blocking the pipeline
+    // on the SSE flush. A write racing a disconnected or finished response
+    // (IOException, ObjectDisposedException) is swallowed: a dead client is
+    // not an application failure, and the service still observes `ct`
+    // itself. Callers flush after the pipeline call so stage events land
+    // before the final payload event.
+    public static OrderedProgress<SnapshotProgress> StageProgress(HttpResponse response, CancellationToken ct) =>
+        new(stage => WriteEventAsync(response, "stage", new
         {
-            try
-            {
-                WriteEventAsync(response, "stage", new
-                {
-                    stage = stage.Stage,
-                    state = stage.State,
-                    detail = stage.Detail,
-                    count = stage.Count
-                }, ct).GetAwaiter().GetResult();
-            }
-            catch (Exception) { }
-        });
+            stage = stage.Stage,
+            state = stage.State,
+            detail = stage.Detail,
+            count = stage.Count
+        }, ct), _ => { });
 }
 
 public static class CompanyMapper

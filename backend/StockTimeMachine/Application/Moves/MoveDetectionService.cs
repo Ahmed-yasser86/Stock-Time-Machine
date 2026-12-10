@@ -43,6 +43,7 @@ public class MoveDetectionService : IMoveDetectionService
     private readonly IEnumerable<ISocialSignalProvider> _social;
     private readonly IFinancialSentimentAnalyzer _sentiment;
     private readonly IRelevanceService _relevance;
+    private readonly SingleFlight _singleFlight;
     private readonly ILogger<MoveDetectionService> _logger;
 
     public MoveDetectionService(
@@ -56,6 +57,7 @@ public class MoveDetectionService : IMoveDetectionService
         IEnumerable<ISocialSignalProvider> social,
         IFinancialSentimentAnalyzer sentiment,
         IRelevanceService relevance,
+        SingleFlight singleFlight,
         ILogger<MoveDetectionService> logger)
     {
         _companyRepo = companyRepo;
@@ -68,6 +70,7 @@ public class MoveDetectionService : IMoveDetectionService
         _social = social;
         _sentiment = sentiment;
         _relevance = relevance;
+        _singleFlight = singleFlight;
         _logger = logger;
     }
 
@@ -247,7 +250,10 @@ public class MoveDetectionService : IMoveDetectionService
             return prices;
 
         _logger.LogInformation("Fetching 100-day window from Alpha Vantage for {Symbol}", symbol);
-        var fresh = await _alphaVantage.GetDailyPrices(symbol, asOfDate, FetchSize, ct);
+        // Concurrent identical misses share one provider call.
+        var fresh = await _singleFlight.RunAsync(
+            $"prices:{symbol}:{asOfDate:yyyy-MM-dd}:{FetchSize}",
+            token => _alphaVantage.GetDailyPrices(symbol, asOfDate, FetchSize, token), ct);
         if (fresh.Count > 0)
         {
             await _prices.StorePrices(symbol, fresh, ct);

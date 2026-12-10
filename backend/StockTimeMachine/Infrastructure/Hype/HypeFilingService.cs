@@ -41,9 +41,26 @@ public class HypeFilingService : IHypeFilingService
         const int MaxPerRun = 5;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int generated = 0;
-        foreach (var filing in (filings ?? Enumerable.Empty<SecFiling>())
-                     .Where(f => f is not null && !string.IsNullOrWhiteSpace(f.AccessionNumber))
-                     .OrderByDescending(f => f.FiledAt))
+        var ordered = (filings ?? Enumerable.Empty<SecFiling>())
+            .Where(f => f is not null && !string.IsNullOrWhiteSpace(f.AccessionNumber))
+            .OrderByDescending(f => f.FiledAt)
+            .ToList();
+        // One key-set read for every candidate accession; the per-filing
+        // lookup stays only as a fallback when that read fails.
+        IReadOnlyDictionary<string, FilingSummaryRecord>? stored = null;
+        if (ordered.Count > 0)
+        {
+            try
+            {
+                stored = await _filings.GetFilingSummaries(
+                    ordered.Select(f => f.AccessionNumber), ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Filing summary batch read failed; falling back to per-filing reads");
+            }
+        }
+        foreach (var filing in ordered)
         {
             if (generated >= MaxPerRun)
                 break;
@@ -51,7 +68,10 @@ public class HypeFilingService : IHypeFilingService
                 continue;
             try
             {
-                if (await _filings.GetFilingSummary(filing.AccessionNumber, ct) is not null)
+                var alreadyStored = stored is not null
+                    ? stored.ContainsKey(filing.AccessionNumber)
+                    : await _filings.GetFilingSummary(filing.AccessionNumber, ct) is not null;
+                if (alreadyStored)
                     continue;
                 var record = await SummarizeStructuredAsync(
                     symbol, filing.AccessionNumber, filing.FormType,

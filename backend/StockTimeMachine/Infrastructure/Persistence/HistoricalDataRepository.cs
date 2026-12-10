@@ -17,13 +17,22 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     public async Task StoreFilings(string companySymbol, IEnumerable<SecFiling> filings, CancellationToken ct = default)
     {
         var symbol = companySymbol.ToUpperInvariant();
+        var incoming = filings.ToList();
+        // Key-set read: ask only about the accessions in hand instead of
+        // loading the whole symbol history on every store.
+        var wanted = incoming
+            .Where(f => !string.IsNullOrEmpty(f.AccessionNumber))
+            .Select(f => f.AccessionNumber)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (wanted.Count == 0) return;
         var existing = await _db.SecFilings
-            .Where(f => f.CompanySymbol == symbol)
+            .Where(f => f.CompanySymbol == symbol && wanted.Contains(f.AccessionNumber))
             .Select(f => f.AccessionNumber)
             .ToListAsync(ct);
         var existingSet = new HashSet<string>(existing, StringComparer.Ordinal);
 
-        var newFilings = filings
+        var newFilings = incoming
             .Where(f => !string.IsNullOrEmpty(f.AccessionNumber) && !existingSet.Contains(f.AccessionNumber))
             .Select(f => { f.CompanySymbol = symbol; return f; })
             .ToList();
@@ -37,13 +46,18 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     public async Task StorePrices(string companySymbol, IEnumerable<PricePoint> prices, CancellationToken ct = default)
     {
         var symbol = companySymbol.ToUpperInvariant();
+        var incoming = prices.ToList();
+        if (incoming.Count == 0) return;
+        // Key-set read: only the dates about to be inserted, never the whole
+        // symbol history.
+        var wantedDates = incoming.Select(p => p.Date).Distinct().ToList();
         var existingDates = await _db.PricePoints
-            .Where(p => p.CompanySymbol == symbol)
+            .Where(p => p.CompanySymbol == symbol && wantedDates.Contains(p.Date))
             .Select(p => p.Date)
             .ToListAsync(ct);
         var existingSet = new HashSet<DateOnly>(existingDates);
 
-        var newPrices = prices
+        var newPrices = incoming
             .Where(p => !existingSet.Contains(p.Date))
             .Select(p => { p.CompanySymbol = symbol; return p; })
             .ToList();
@@ -215,8 +229,10 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     }
 
     public async Task<ArticleRelevance?> GetRelevance(string articleId, string symbol, CancellationToken ct = default) =>
-        await _db.ArticleRelevances.FirstOrDefaultAsync(
-            x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
+        await _db.ArticleRelevances
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
 
     public async Task<IReadOnlyDictionary<string, ArticleRelevance>> GetRelevances(
         IEnumerable<string> articleIds, string symbol, CancellationToken ct = default)
@@ -277,11 +293,30 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
 
     public async Task<ArticleSentiment?> GetSentiment(string articleId, string model, CancellationToken ct = default) =>
         await _db.ArticleSentiments
+            .AsNoTracking()
             .FirstOrDefaultAsync(x => x.ArticleId == articleId && x.Model == model, ct);
 
     public async Task<FilingSummaryRecord?> GetFilingSummary(string accessionNumber, CancellationToken ct = default) =>
-        await _db.FilingSummaries.FirstOrDefaultAsync(
-            f => f.AccessionNumber == accessionNumber, ct);
+        await _db.FilingSummaries
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                f => f.AccessionNumber == accessionNumber, ct);
+
+    public async Task<IReadOnlyDictionary<string, FilingSummaryRecord>> GetFilingSummaries(
+        IEnumerable<string> accessionNumbers, CancellationToken ct = default)
+    {
+        var wanted = accessionNumbers
+            .Where(a => !string.IsNullOrEmpty(a))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (wanted.Count == 0)
+            return new Dictionary<string, FilingSummaryRecord>(StringComparer.Ordinal);
+        var rows = await _db.FilingSummaries
+            .AsNoTracking()
+            .Where(f => wanted.Contains(f.AccessionNumber))
+            .ToListAsync(ct);
+        return rows.ToDictionary(f => f.AccessionNumber, StringComparer.Ordinal);
+    }
 
     public async Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default)
     {
@@ -372,19 +407,21 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     {
         var normalized = symbol.ToUpperInvariant();
         var cutoff = TemporalBoundary.GetCutoffUtc(asOfDate);
-        var ids = await _db.NewsArticles
-            .Where(n => n.CompanySymbol == normalized && n.PublishedAt <= cutoff)
-            .Select(n => n.Id)
-            .ToListAsync(ct);
-        var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
-        // No take: the cutoff join stays in memory (as before), but every
-        // eligible row now flows to the review queue instead of the top 10.
-        return (await _db.ArticleRelevances
+        // One SQL join instead of two reads plus an in-memory set filter:
+        // the cutoff stays on the news side, the uncertainty filter and the
+        // ordering stay on the relevance side. No take: every eligible row
+        // flows to the review queue.
+        return await _db.ArticleRelevances
+            .AsNoTracking()
             .Where(x => x.Symbol == normalized && x.Decision == RelevanceDecisions.Uncertain)
-            .OrderByDescending(x => x.Confidence)
-            .ToListAsync(ct))
-            .Where(x => idSet.Contains(x.ArticleId))
-            .ToList();
+            .Join(_db.NewsArticles,
+                x => x.ArticleId,
+                n => n.Id,
+                (x, n) => new { Relevance = x, News = n })
+            .Where(p => p.News.CompanySymbol == normalized && p.News.PublishedAt <= cutoff)
+            .OrderByDescending(p => p.Relevance.Confidence)
+            .Select(p => p.Relevance)
+            .ToListAsync(ct);
     }
 
     public async Task<bool> SetRelevanceDecision(string articleId, string symbol, string decision, string source, CancellationToken ct = default)
