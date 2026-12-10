@@ -53,6 +53,7 @@ public class MoveDetectionServiceTests
             social ?? Array.Empty<ISocialSignalProvider>(),
             sentiment ?? new DisabledSentimentStub(),
             relevance ?? new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<MoveDetectionService>.Instance);
 
     // 40 flat days at 100, then a +15% spike on high volume, then flat at 115.
@@ -437,6 +438,7 @@ public class MoveDetectionServiceTests
             Array.Empty<ISocialSignalProvider>(),
             new DisabledSentimentStub(),
             new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<MoveDetectionService>.Instance);
 
         var window = await sut.GetMoves("TSLA", new DateOnly(2020, 2, 20));

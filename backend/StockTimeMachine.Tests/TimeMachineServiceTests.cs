@@ -52,6 +52,7 @@ public class TimeMachineServiceTests
             Array.Empty<ICompanyLookup>(),
             new FixedNewsProviderFactory(new NullNewsProvider(NullLogger<NullNewsProvider>.Instance)),
             new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<TimeMachineService>.Instance);
     }
 
@@ -88,6 +89,7 @@ public class TimeMachineServiceTests
             Array.Empty<ICompanyLookup>(),
             new FixedNewsProviderFactory(news),
             new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<TimeMachineService>.Instance);
 
         var snapshot = await sut.GetSnapshot("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);

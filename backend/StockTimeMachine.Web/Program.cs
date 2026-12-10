@@ -161,6 +161,8 @@ builder.Services.AddScoped<IFilingRepository, HistoricalDataRepository>();
 builder.Services.AddScoped<INewsRepository, HistoricalDataRepository>();
 builder.Services.AddScoped<IAiCacheRepository, HistoricalDataRepository>();
 builder.Services.AddSingleton<ICompanyDirectory, JsonCompanyDirectory>();
+// One in-flight provider call per identical miss, shared across requests.
+builder.Services.AddSingleton<SingleFlight>();
 builder.Services.AddScoped<ITimeMachineService, TimeMachineService>();
 builder.Services.AddScoped<ISimulationService, SimulationService>();
 builder.Services.AddScoped<IMoveDetectionService, MoveDetectionService>();

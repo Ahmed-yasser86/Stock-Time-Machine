@@ -59,6 +59,7 @@ public class InvestigationBehaviorTests
             sec.Object, av.Object, Directory(),
             Array.Empty<ICompanyLookup>(), news,
             new DisabledRelevanceStub(),
+            new SingleFlight(),
             NullLogger<TimeMachineService>.Instance);
 
     [Fact]

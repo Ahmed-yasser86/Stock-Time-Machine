@@ -14,6 +14,7 @@ public class TimeMachineService : ITimeMachineService
     private readonly IEnumerable<ICompanyLookup> _fallbacks;
     private readonly INewsProviderFactory _newsFactory;
     private readonly IRelevanceService _relevance;
+    private readonly SingleFlight _singleFlight;
     private readonly ILogger<TimeMachineService> _logger;
 
     public TimeMachineService(
@@ -27,6 +28,7 @@ public class TimeMachineService : ITimeMachineService
         IEnumerable<ICompanyLookup> fallbacks,
         INewsProviderFactory newsFactory,
         IRelevanceService relevance,
+        SingleFlight singleFlight,
         ILogger<TimeMachineService> logger)
     {
         _companyRepo = companyRepo;
@@ -39,6 +41,7 @@ public class TimeMachineService : ITimeMachineService
         _fallbacks = fallbacks;
         _newsFactory = newsFactory;
         _relevance = relevance;
+        _singleFlight = singleFlight;
         _logger = logger;
     }
 
@@ -270,7 +273,10 @@ public class TimeMachineService : ITimeMachineService
         }
 
         _logger.LogInformation("Fetching prices from Alpha Vantage for {Symbol}", symbol);
-        var freshPrices = await _alphaVantage.GetDailyPrices(symbol, asOfDate, 365, ct);
+        // Concurrent identical misses share one provider call.
+        var freshPrices = await _singleFlight.RunAsync(
+            $"prices:{symbol}:{asOfDate:yyyy-MM-dd}:365",
+            token => _alphaVantage.GetDailyPrices(symbol, asOfDate, 365, token), ct);
         if (freshPrices.Count > 0)
         {
             await _prices.StorePrices(symbol, freshPrices, ct);
@@ -297,7 +303,9 @@ public class TimeMachineService : ITimeMachineService
             return filings;
 
         _logger.LogInformation("Fetching filings from SEC EDGAR for {Symbol}", company.Symbol);
-        var freshFilings = await _secEdgar.GetCompanyFilings(cik, asOfDate, ct);
+        var freshFilings = await _singleFlight.RunAsync(
+            $"filings:{company.Symbol}:{asOfDate:yyyy-MM-dd}",
+            token => _secEdgar.GetCompanyFilings(cik, asOfDate, token), ct);
         if (freshFilings.Count > 0)
         {
             await _filings.StoreFilings(company.Symbol, freshFilings, ct);
@@ -323,7 +331,9 @@ public class TimeMachineService : ITimeMachineService
             try
             {
                 var provider = _newsFactory.Get(newsSource);
-                var refreshed = await provider.SearchAsync(symbol, companyName, asOfDate, ct);
+                var refreshed = await _singleFlight.RunAsync(
+                    $"news:{symbol}:{newsSource}:{asOfDate:yyyy-MM-dd}",
+                    token => provider.SearchAsync(symbol, companyName, asOfDate, token), ct);
                 if (refreshed.Count > 0)
                 {
                     await _news.StoreNews(symbol, refreshed, ct);
@@ -342,7 +352,9 @@ public class TimeMachineService : ITimeMachineService
             return await GateAsync(fromSelectedSource, symbol, companyName, asOfDate, ct);
 
         var fallbackProvider = _newsFactory.Get(newsSource);
-        var fresh = await fallbackProvider.SearchAsync(symbol, companyName, asOfDate, ct);
+        var fresh = await _singleFlight.RunAsync(
+            $"news:{symbol}:{newsSource}:{asOfDate:yyyy-MM-dd}",
+            token => fallbackProvider.SearchAsync(symbol, companyName, asOfDate, token), ct);
         if (fresh.Count > 0)
         {
             await _news.StoreNews(symbol, fresh, ct);
