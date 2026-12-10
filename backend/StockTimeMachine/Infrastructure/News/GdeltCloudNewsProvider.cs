@@ -33,6 +33,10 @@ public class GdeltCloudNewsProvider : INewsProvider
     private readonly int _minIntervalMs;
     private readonly SemaphoreSlim _paceGate = new(1, 1);
     private DateTime _lastCallUtc = DateTime.MinValue;
+    // Stops hammering a provider that keeps failing at the transport level.
+    // It never changes the outcome (still an honest empty), only whether the
+    // request is attempted.
+    private readonly CircuitBreaker _breaker;
 
     public GdeltCloudNewsProvider(HttpClient http, ILogger<GdeltCloudNewsProvider> logger, IConfiguration config)
     {
@@ -42,6 +46,9 @@ public class GdeltCloudNewsProvider : INewsProvider
         _apiKey = config["Gdelt:ApiKey"] ?? "";
         _baseUrl = (config["Gdelt:CloudBaseUrl"] ?? "https://gdeltcloud.com").TrimEnd('/');
         _minIntervalMs = int.TryParse(config["Gdelt:MinRequestIntervalMs"], out var ms) && ms >= 0 ? ms : 3000;
+        var threshold = int.TryParse(config["Gdelt:CircuitFailureThreshold"], out var t) && t > 0 ? t : 5;
+        var cooldown = int.TryParse(config["Gdelt:CircuitCooldownSeconds"], out var s) && s > 0 ? s : 30;
+        _breaker = new CircuitBreaker(threshold, TimeSpan.FromSeconds(cooldown));
     }
 
     public bool IsConfigured => !string.IsNullOrEmpty(_apiKey);
@@ -81,6 +88,12 @@ public class GdeltCloudNewsProvider : INewsProvider
             return Array.Empty<NewsArticle>();
         }
 
+        if (!_breaker.TryEnter())
+        {
+            _logger.LogWarning("GDELT Cloud circuit open for {Symbol}; skipping request", symbol);
+            return Array.Empty<NewsArticle>();
+        }
+
         await PaceAsync(ct);
         try
         {
@@ -97,19 +110,24 @@ public class GdeltCloudNewsProvider : INewsProvider
             if (entityId is null)
             {
                 _logger.LogInformation("No GDELT Cloud entity with ticker {Symbol}; honest empty", symbol);
+                _breaker.RecordSuccess();
                 return Array.Empty<NewsArticle>();
             }
 
-            return await SearchStories(symbol, entityId, cutoffDate, ct);
+            var stories = await SearchStories(symbol, entityId, cutoffDate, ct);
+            _breaker.RecordSuccess();
+            return stories;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (OperationCanceledException ex)
         {
+            _breaker.RecordFailure();
             _logger.LogWarning(ex, "GDELT Cloud request timed out for {Symbol}", symbol);
             return Array.Empty<NewsArticle>();
         }
         catch (HttpRequestException ex)
         {
+            _breaker.RecordFailure();
             _logger.LogWarning(ex, "GDELT Cloud request failed for {Symbol}", symbol);
             return Array.Empty<NewsArticle>();
         }

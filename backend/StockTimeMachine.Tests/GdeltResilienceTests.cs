@@ -9,13 +9,20 @@ namespace StockTimeMachine.Tests;
 
 public class GdeltResilienceTests
 {
-    private static IConfiguration CloudConfig(int paceMs = 0) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    private static IConfiguration CloudConfig(int paceMs = 0, int? circuitThreshold = null, int? circuitCooldownSeconds = null)
+    {
+        var values = new Dictionary<string, string?>
         {
             ["Gdelt:ApiKey"] = "test-key",
             ["Gdelt:CloudBaseUrl"] = "https://gdeltcloud.com",
             ["Gdelt:MinRequestIntervalMs"] = paceMs.ToString(),
-        }).Build();
+        };
+        if (circuitThreshold is not null)
+            values["Gdelt:CircuitFailureThreshold"] = circuitThreshold.Value.ToString();
+        if (circuitCooldownSeconds is not null)
+            values["Gdelt:CircuitCooldownSeconds"] = circuitCooldownSeconds.Value.ToString();
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    }
 
     private const string CloudSearch = """
         {"success": true, "query": "MSFT", "count": 1, "data": [
@@ -102,6 +109,26 @@ public class GdeltResilienceTests
         sw.Stop();
 
         Assert.True(sw.Elapsed >= TimeSpan.FromMilliseconds(300), $"only spaced {sw.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Cloud_RepeatedHardFailures_OpenCircuitAndStopCalling()
+    {
+        int calls = 0;
+        var handler = new RoutedHttpMessageHandler()
+            .When(_ => { calls++; return true; }, "boom", HttpStatusCode.InternalServerError);
+        var provider = new GdeltCloudNewsProvider(
+            new HttpClient(handler), NullLogger<GdeltCloudNewsProvider>.Instance,
+            CloudConfig(circuitThreshold: 2, circuitCooldownSeconds: 60));
+
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        var callsWhenOpen = calls;
+        Assert.True(callsWhenOpen > 0);
+
+        // Circuit is open now: the call is short-circuited, no HTTP attempted.
+        Assert.Empty(await provider.SearchAsync("MSFT", new DateOnly(2020, 1, 15)));
+        Assert.Equal(callsWhenOpen, calls);
     }
 
     [Fact]
