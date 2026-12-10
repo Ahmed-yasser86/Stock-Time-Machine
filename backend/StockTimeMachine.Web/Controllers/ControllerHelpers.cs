@@ -15,7 +15,12 @@ public static class RequestValidation
     {
         if (string.IsNullOrWhiteSpace(symbol))
             throw new InvalidHistoricalDateException("Symbol is required.");
-        return symbol.Trim();
+        var trimmed = symbol.Trim();
+        // Symbols reach provider URLs and fixed-width columns: letters, digits,
+        // dot and dash only (BRK.B is valid), at most 10 characters.
+        if (!System.Text.RegularExpressions.Regex.IsMatch(trimmed, "^[A-Za-z0-9.-]{1,10}$"))
+            throw new InvalidHistoricalDateException("Symbol must be 1-10 characters of letters, digits, dots or dashes.");
+        return trimmed;
     }
 
     public static DateOnly RequireDate(string? date)

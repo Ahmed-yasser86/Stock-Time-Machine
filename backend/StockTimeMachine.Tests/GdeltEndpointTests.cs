@@ -30,6 +30,23 @@ public class GdeltEndpointTests
     }
 
     [Fact]
+    public async Task Range_Query_IsUrlEscaped()
+    {
+        var handler = new RecordingHandler();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Gdelt:BaseUrl"] = "https://api.gdeltproject.org/api/v2",
+        }).Build();
+        var provider = new GdeltNewsProvider(new HttpClient(handler), NullLogger<GdeltNewsProvider>.Instance, config);
+
+        await provider.SearchRangeAsync("A&B", "A&B",
+            new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2), new DateOnly(2026, 6, 15), 5);
+
+        Assert.Contains(handler.Uris, u => u.Contains("query=A%26B"));
+        Assert.DoesNotContain(handler.Uris, u => u.Contains("query=A&B"));
+    }
+
+    [Fact]
     public async Task Project_SeendateWithTrailingZ_IsParsed()
     {
         var handler = new RecordingHandler(

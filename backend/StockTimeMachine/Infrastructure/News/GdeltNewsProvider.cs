@@ -47,7 +47,7 @@ public class GdeltNewsProvider : INewsProvider, IRangeNewsSearcher
     private async Task<IReadOnlyList<NewsArticle>> SearchCoreAsync(string symbol, DateOnly cutoffDate, CancellationToken ct)
     {
         var cutoff = TemporalBoundary.GetCutoffUtc(cutoffDate);
-        var query = Uri.EscapeDataString(symbol);
+        var query = symbol;
         var days = Enumerable.Range(0, WindowDaysBack + 1)
             .Select(i => cutoffDate.AddDays(-WindowDaysBack + i))
             .ToList();
@@ -132,7 +132,9 @@ public class GdeltNewsProvider : INewsProvider, IRangeNewsSearcher
         string query, string symbol, string from, string to, DateTime cutoff, int maxRows, CancellationToken ct)
     {
         // Quoted multi-word queries reduce false positives (e.g. ticker "V").
-        var url = $"{_baseUrl}/doc/doc?query={query}&mode=artlist&format=json&startdatetime={from}&enddatetime={to}&maxrecords={maxRows}&sort=datedesc";
+        // Escape here, once, so every caller is safe: an unescaped '&' or '#'
+        // would inject extra parameters into the outbound request.
+        var url = $"{_baseUrl}/doc/doc?query={Uri.EscapeDataString(query)}&mode=artlist&format=json&startdatetime={from}&enddatetime={to}&maxrecords={maxRows}&sort=datedesc";
         if (!string.IsNullOrEmpty(_cloudApiKey))
             url += $"&key={Uri.EscapeDataString(_cloudApiKey)}";
 

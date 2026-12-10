@@ -56,6 +56,11 @@ public class AdaptiveRateLimiter
     // stamp this call so concurrent traffic serializes its rhythm.
     public async Task AcquireAsync(double tokens = 0, CancellationToken ct = default)
     {
+        // More tokens than a whole minute's budget can never be satisfied;
+        // waiting would loop forever, so fail fast with a caller-actionable error.
+        if (_policy.TokensPerMinute > 0 && tokens > _policy.TokensPerMinute)
+            throw new ArgumentOutOfRangeException(nameof(tokens), tokens,
+                $"Requested tokens exceed the per-minute budget ({_policy.TokensPerMinute}).");
         while (true)
         {
             TimeSpan wait;
