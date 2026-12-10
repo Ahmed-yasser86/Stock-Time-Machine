@@ -15,13 +15,6 @@ namespace StockTimeMachine;
 // - Terminal jobs leave the live map; rows stay queryable until pruned.
 public class InvestigationJobRunner : IInvestigationJobRunner
 {
-    private sealed class SyncProgress : IProgress<SnapshotProgress>
-    {
-        private readonly Action<SnapshotProgress> _report;
-        public SyncProgress(Action<SnapshotProgress> report) => _report = report;
-        public void Report(SnapshotProgress value) => _report(value);
-    }
-
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeSpan _timeout;
     private readonly TimeSpan _retention;
@@ -104,18 +97,22 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         var store = scope.ServiceProvider.GetRequiredService<IInvestigationJobStore>();
         var moves = scope.ServiceProvider.GetRequiredService<IMoveDetectionService>();
         var narratives = scope.ServiceProvider.GetRequiredService<INarrativeService>();
-        var progress = new SyncProgress(stage =>
-            store.AppendStageAsync(id, new JobStage
+        // One writer drains stage reports in order; the pipeline never blocks
+        // on the database write inside a progress callback.
+        await using var progress = new OrderedProgress<SnapshotProgress>(
+            stage => store.AppendStageAsync(id, new JobStage
             {
                 Stage = stage.Stage,
                 State = stage.State,
                 Detail = stage.Detail,
                 Count = stage.Count,
-            }, CancellationToken.None).GetAwaiter().GetResult());
+            }, CancellationToken.None),
+            ex => _logger.LogWarning(ex, "Stage progress write failed for job {Job}", id));
         try
         {
             var window = await moves.GetMoves(symbol, asOfDate, newsSource, ct, progress);
             var topics = await narratives.GetTopics(symbol, asOfDate, newsSource, ct, progress);
+            await progress.FlushAsync();
             var done = await store.CompleteAsync(id,
                 JsonSerializer.Serialize(window, Json),
                 JsonSerializer.Serialize(topics, Json),
@@ -157,12 +154,16 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // Drain before the terminal write: the stage writer shares this
+            // scope's DbContext and must not run alongside it.
+            await progress.DisposeAsync();
             await store.FailAsync(id, JobStatuses.Timeout,
                 $"Exceeded the {_timeout.TotalMinutes:0.###}-minute execution limit.", CancellationToken.None);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Investigation job {Job} failed", id);
+            await progress.DisposeAsync();
             await store.FailAsync(id, JobStatuses.Failed, ex.Message, CancellationToken.None);
         }
     }

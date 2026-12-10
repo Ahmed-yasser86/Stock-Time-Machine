@@ -88,12 +88,16 @@ public class HypeController : ControllerBase
         try
         {
             var response = await BuildSignalsAsync(symbol, parsedDate, newsSource, progress, ct);
+            await progress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "signals", response, ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Hype stream failed for {Symbol} on {Date}", symbol, parsedDate);
+            // Drain first: the stage writer and this error event share the
+            // response stream.
+            await progress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "error", new { detail = "Something went wrong. Please try again." }, ct);
         }
     }
@@ -152,17 +156,17 @@ public class HypeController : ControllerBase
             foreach (var symbol in parsedSymbols)
             {
                 ct.ThrowIfCancellationRequested();
-                var progress = new Progress<SnapshotProgress>(stage =>
-                {
-                    SseWriter.WriteEventAsync(Response, "stage", new
+                var progress = new OrderedProgress<SnapshotProgress>(
+                    stage => SseWriter.WriteEventAsync(Response, "stage", new
                     {
                         stage = stage.Stage,
                         state = stage.State,
                         detail = $"{symbol}: {stage.Detail}",
                         count = stage.Count
-                    }, ct).GetAwaiter().GetResult();
-                });
+                    }, ct),
+                    _ => { });
                 rows.Add(await BuildSectorRowAsync(symbol, parsedDate, newsSource, progress, ct));
+                await progress.FlushAsync();
                 await SseWriter.WriteEventAsync(Response, "row", rows[^1], ct);
             }
             await SseWriter.WriteEventAsync(Response, "sector", new HypeSectorResponse(parsedDate, normalizedSource, rows), ct);

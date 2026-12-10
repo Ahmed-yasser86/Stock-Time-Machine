@@ -332,19 +332,28 @@ public class MovesController : ControllerBase
         Response.ContentType = "text/event-stream";
         Response.Headers.CacheControl = "no-cache";
 
-        var progress = SseWriter.StageProgress(Response, ct);
-
+        OrderedProgress<SnapshotProgress>? pending = null;
         try
         {
-            var window = await _moves.GetMoves(symbol, parsedDate, selectedNewsSource, ct, progress);
+            // One drained writer per pipeline call so each stage batch lands
+            // on the wire before that call's payload event.
+            var moveProgress = pending = SseWriter.StageProgress(Response, ct);
+            var window = await _moves.GetMoves(symbol, parsedDate, selectedNewsSource, ct, moveProgress);
+            await moveProgress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "moves", MapMoves(window), ct);
-            var topics = await _narratives.GetTopics(symbol, parsedDate, selectedNewsSource, ct, progress);
+            var topicProgress = pending = SseWriter.StageProgress(Response, ct);
+            var topics = await _narratives.GetTopics(symbol, parsedDate, selectedNewsSource, ct, topicProgress);
+            await topicProgress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "narratives", MapNarratives(topics), ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Moves stream failed for {Symbol} on {Date}", symbol, parsedDate);
+            // Drain first: the stage writer and this error event share the
+            // response stream.
+            if (pending is not null)
+                await pending.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "error", new { detail = "Something went wrong. Please try again." }, ct);
         }
     }

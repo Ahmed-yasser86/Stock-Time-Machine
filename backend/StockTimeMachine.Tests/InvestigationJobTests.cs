@@ -99,11 +99,12 @@ public class InvestigationJobTests
         public InvestigationJobStore Store =>
             new(NewScopedDb(), NullLogger<InvestigationJobStore>.Instance);
 
-        public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60)
+        public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60, int maxConcurrent = 2)
         {
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Jobs:TimeoutMinutes"] = timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Jobs:MaxConcurrent"] = maxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }).Build();
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
             {
@@ -310,7 +311,9 @@ public class InvestigationJobTests
     [Fact]
     public async Task Runner_ConcurrentJobs_AllComplete()
     {
-        var h = new Harness(new FastMoves(), new FastNarratives());
+        // Five truly concurrent jobs need a gate wide enough to admit them;
+        // saturation and rejection are covered by the capacity-gate tests.
+        var h = new Harness(new FastMoves(), new FastNarratives(), maxConcurrent: 5);
 
         var ids = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ =>
             h.Runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt)));
