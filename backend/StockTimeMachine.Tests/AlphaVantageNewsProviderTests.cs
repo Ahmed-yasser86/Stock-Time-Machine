@@ -17,7 +17,7 @@ public class AlphaVantageNewsProviderTests
     public async Task SearchAsync_NoApiKey_ReturnsEmpty()
     {
         var provider = new AlphaVantageNewsProvider(
-            new HttpClient(),
+            new HttpClient(new ThrowingHttpMessageHandler()),
             NullLogger<AlphaVantageNewsProvider>.Instance,
             new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
 

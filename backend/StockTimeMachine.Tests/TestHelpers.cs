@@ -52,3 +52,12 @@ public sealed class RoutedHttpMessageHandler : HttpMessageHandler
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{}") });
     }
 }
+
+// A handler that fails the test loudly if the code under test ever attempts a
+// real network call. Use it where an HttpClient must be supplied but is not
+// expected to be used.
+public sealed class ThrowingHttpMessageHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException($"Unexpected network call to {request.RequestUri}");
+}

@@ -904,7 +904,7 @@ public class AiNarrativeTests
         new(new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             gemini,
-            new GdeltNewsProvider(new HttpClient(),
+            new GdeltNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()),
                 NullLogger<GdeltNewsProvider>.Instance,
                 new ConfigurationBuilder().Build()),
             NullLogger<RelevanceService>.Instance);
@@ -1067,7 +1067,7 @@ public class AiNarrativeTests
                 };
             }).ToList();
         }),
-            new GdeltNewsProvider(new HttpClient(),
+            new GdeltNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()),
                 NullLogger<GdeltNewsProvider>.Instance,
                 new ConfigurationBuilder().Build()),
             NullLogger<RelevanceService>.Instance);

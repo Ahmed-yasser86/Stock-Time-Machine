@@ -329,10 +329,10 @@ public class InvestigationBehaviorTests
                 ["News:DefaultSource"] = def
             }).Build();
 
-        var gdelt = new GdeltNewsProvider(new HttpClient(), NullLogger<GdeltNewsProvider>.Instance, Config(null));
-        var gdeltCloud = new GdeltCloudNewsProvider(new HttpClient(), NullLogger<GdeltCloudNewsProvider>.Instance, Config(null));
-        var avNews = new AlphaVantageNewsProvider(new HttpClient(), NullLogger<AlphaVantageNewsProvider>.Instance, Config(null));
-        var marketAux = new MarketAuxNewsProvider(new HttpClient(), NullLogger<MarketAuxNewsProvider>.Instance, Config(null));
+        var gdelt = new GdeltNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<GdeltNewsProvider>.Instance, Config(null));
+        var gdeltCloud = new GdeltCloudNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<GdeltCloudNewsProvider>.Instance, Config(null));
+        var avNews = new AlphaVantageNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<AlphaVantageNewsProvider>.Instance, Config(null));
+        var marketAux = new MarketAuxNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<MarketAuxNewsProvider>.Instance, Config(null));
         var factory = new NewsProviderFactory(gdelt, gdeltCloud, avNews, marketAux, Config("alphavantage"));
 
         Assert.Same(avNews, factory.Get("alphavantage"));
@@ -353,7 +353,7 @@ public class InvestigationBehaviorTests
             ["News:DefaultSource"] = "gdelt"
         }).Build();
         var cloudFactory = new NewsProviderFactory(gdelt,
-            new GdeltCloudNewsProvider(new HttpClient(), NullLogger<GdeltCloudNewsProvider>.Instance, cloudConfig),
+            new GdeltCloudNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<GdeltCloudNewsProvider>.Instance, cloudConfig),
             avNews, marketAux, cloudConfig);
         // Key present: sources stay explicit — "gdelt" is still Project,
         // "gdelt-cloud" is Cloud.
@@ -363,7 +363,7 @@ public class InvestigationBehaviorTests
 
         // Default source gdelt-cloud: Cloud when keyed, loud failure when not.
         var keyedDefault = new NewsProviderFactory(gdelt,
-            new GdeltCloudNewsProvider(new HttpClient(), NullLogger<GdeltCloudNewsProvider>.Instance, cloudConfig),
+            new GdeltCloudNewsProvider(new HttpClient(new ThrowingHttpMessageHandler()), NullLogger<GdeltCloudNewsProvider>.Instance, cloudConfig),
             avNews, marketAux, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Gdelt:ApiKey"] = "test-key",
