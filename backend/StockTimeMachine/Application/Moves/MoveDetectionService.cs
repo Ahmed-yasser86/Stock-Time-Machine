@@ -124,9 +124,15 @@ public class MoveDetectionService : IMoveDetectionService
         progress?.Report(new SnapshotProgress("detecting", "complete",
             $"{scored.Count} key movements", scored.Count));
 
+        // ONE news read per investigation. Each move slices this list in memory
+        // with the same cutoff/day-bound/source rules as the SQL read
+        // (KnowableNews), so a busy window is not re-read from the database for
+        // every move. Live fetches below append to it so later moves see them.
+        var newsAll = (await _news.GetNewsAsOf(normalized, asOfDate, selectedNewsSource, ct)).ToList();
+
         // Stale-cache refresh before evidence: without this, the first fetch's
         // rows shadow all later coverage (DB-first hit on any rows at all).
-        await RefreshStaleNews(normalized, companyName, selectedNewsSource, scored, ct);
+        await RefreshStaleNews(normalized, companyName, selectedNewsSource, scored, newsAll, ct);
 
         int done = 0;
         foreach (var move in scored)
@@ -135,7 +141,7 @@ public class MoveDetectionService : IMoveDetectionService
                 $"move {move.Date:yyyy-MM-dd} ({++done} of {scored.Count})"));
             window.KeyMoves.Add(move);
             window.EvidenceByDate[move.Date.ToString("yyyy-MM-dd")] =
-                await BuildEvidence(normalized, companyName, selectedNewsSource, move.Date, socialAll, ct);
+                await BuildEvidence(normalized, companyName, selectedNewsSource, move.Date, socialAll, newsAll, ct);
         }
         if (scored.Count > 0)
             progress?.Report(new SnapshotProgress("evidence", "complete",
@@ -253,7 +259,7 @@ public class MoveDetectionService : IMoveDetectionService
 
     private async Task<MoveEvidence> BuildEvidence(
         string symbol, string? companyName, string newsSource, DateOnly moveDate,
-        (List<SocialSignal> Signals, bool Failed) socialWindow, CancellationToken ct)
+        (List<SocialSignal> Signals, bool Failed) socialWindow, List<NewsArticle> newsAll, CancellationToken ct)
     {
         var evidence = new MoveEvidence();
 
@@ -281,8 +287,7 @@ public class MoveDetectionService : IMoveDetectionService
             // serves repeat windows at zero provider cost. Source-filtered
             // inside the query so another source's burst can't push this
             // source's rows out of the read window.
-            var fromSource = (await _news.GetNewsAsOf(symbol, moveDate, newsSource, ct))
-                .Where(n => IsFromSource(n, newsSource)).ToList();
+            var fromSource = KnowableNews.AsOf(newsAll, moveDate, newsSource).ToList();
             var fetchKey = symbol + "|" + newsSource;
             if (fromSource.Count == 0)
             {
@@ -305,8 +310,11 @@ public class MoveDetectionService : IMoveDetectionService
                         if (fresh.Count > 0)
                         {
                             await _news.StoreNews(symbol, fresh, ct);
-                            var reread = await _news.GetNewsAsOf(symbol, moveDate, newsSource, ct);
-                            fromSource = reread.Where(n => IsFromSource(n, newsSource)).ToList();
+                            // Merge instead of re-reading: stored rows are now in
+                            // the preloaded list, deduped by id.
+                            var known = newsAll.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+                            newsAll.AddRange(fresh.Where(n => known.Add(n.Id)));
+                            fromSource = KnowableNews.AsOf(newsAll, moveDate, newsSource).ToList();
                         }
                     }
                     catch (Exception)
@@ -376,7 +384,8 @@ public class MoveDetectionService : IMoveDetectionService
     }
 
     private async Task RefreshStaleNews(
-        string symbol, string? companyName, string newsSource, List<KeyMove> moves, CancellationToken ct)
+        string symbol, string? companyName, string newsSource, List<KeyMove> moves,
+        List<NewsArticle> newsAll, CancellationToken ct)
     {
         if (moves.Count == 0 || !_newsRefreshed.Add(symbol + "|" + newsSource))
             return;
@@ -392,8 +401,9 @@ public class MoveDetectionService : IMoveDetectionService
         try
         {
             var latest = moves.Max(m => m.Date);
-            var cached = await _news.GetNewsAsOf(symbol, latest, newsSource, ct);
-            var newest = cached
+            var latestCutoff = TemporalBoundary.GetCutoffUtc(latest);
+            var newest = newsAll
+                .Where(n => n.PublishedAt <= latestCutoff)
                 .Where(n => IsFromSource(n, newsSource))
                 .Select(n => (DateTime?)n.PublishedAt)
                 .Max();
@@ -403,7 +413,11 @@ public class MoveDetectionService : IMoveDetectionService
                 return; // Fresh enough: provider's trailing window is covered.
             var fresh = await _newsFactory.Get(newsSource).SearchAsync(symbol, companyName, latest, ct);
             if (fresh.Count > 0)
+            {
                 await _news.StoreNews(symbol, fresh, ct);
+                var known = newsAll.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+                newsAll.AddRange(fresh.Where(n => known.Add(n.Id)));
+            }
             _logger.LogInformation("Stale news refresh for {Symbol}: newest cached {Newest} vs latest move {Latest}, fetched {Count}",
                 symbol, newest, latest, fresh.Count);
         }

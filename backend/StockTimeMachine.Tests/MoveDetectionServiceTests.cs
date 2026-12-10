@@ -42,11 +42,12 @@ public class MoveDetectionServiceTests
     private static MoveDetectionService Sut(
         StockTimeMachineDbContext db, Mock<IAlphaVantageProvider> av, StubCompanyDirectory directory,
         INewsProvider news, IEnumerable<ISocialSignalProvider>? social = null,
-        IFinancialSentimentAnalyzer? sentiment = null, IRelevanceService? relevance = null) =>
+        IFinancialSentimentAnalyzer? sentiment = null, IRelevanceService? relevance = null,
+        INewsRepository? newsRepo = null) =>
         new(new CompanyRepository(db, NullLogger<CompanyRepository>.Instance),
             new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
-            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+            newsRepo ?? new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
             av.Object, directory,
             new FixedNewsProviderFactory(news),
             social ?? Array.Empty<ISocialSignalProvider>(),
@@ -268,6 +269,60 @@ public class MoveDetectionServiceTests
             Calls++;
             return Task.FromResult(_articles);
         }
+    }
+
+    private sealed class CountingNewsRepository : INewsRepository
+    {
+        private readonly INewsRepository _inner;
+        public int Reads { get; private set; }
+        public CountingNewsRepository(INewsRepository inner) => _inner = inner;
+        public Task StoreNews(string companySymbol, IEnumerable<NewsArticle> articles, CancellationToken ct = default) =>
+            _inner.StoreNews(companySymbol, articles, ct);
+        public Task<IReadOnlyList<NewsArticle>> GetNewsAsOf(string companySymbol, DateOnly asOfDate, CancellationToken ct = default)
+        {
+            Reads++;
+            return _inner.GetNewsAsOf(companySymbol, asOfDate, ct);
+        }
+        public Task<IReadOnlyList<NewsArticle>> GetNewsAsOf(string companySymbol, DateOnly asOfDate, string? newsSource, CancellationToken ct = default)
+        {
+            Reads++;
+            return _inner.GetNewsAsOf(companySymbol, asOfDate, newsSource, ct);
+        }
+    }
+
+    // Several alternating spikes so one investigation produces many moves.
+    private static async Task SeedManySpikes(StockTimeMachineDbContext db, string symbol = "TSLA")
+    {
+        var start = new DateOnly(2020, 1, 2);
+        var prices = new List<PricePoint>();
+        for (int i = 0; i < 70; i++)
+        {
+            var spike = i is 30 or 40 or 50;
+            var close = spike ? 115m : 100m;
+            prices.Add(new PricePoint
+            {
+                CompanySymbol = symbol, Date = start.AddDays(i),
+                Open = close, High = close + 1, Low = close - 1,
+                Close = close, Volume = spike ? 5000 : 1000,
+            });
+        }
+        await db.PricePoints.AddRangeAsync(prices);
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task GetMoves_ManyMoves_ReadsNewsOncePerInvestigation()
+    {
+        var (db, av, directory) = BuildDb();
+        await SeedManySpikes(db);
+        var counting = new CountingNewsRepository(
+            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance));
+        var sut = Sut(db, av, directory, new StubNewsProvider(Array.Empty<NewsArticle>()), newsRepo: counting);
+
+        var window = await sut.GetMoves("TSLA", new DateOnly(2020, 4, 1));
+
+        Assert.True(window.KeyMoves.Count >= 2, $"expected several moves, got {window.KeyMoves.Count}");
+        Assert.Equal(1, counting.Reads);
     }
 
     [Fact]
