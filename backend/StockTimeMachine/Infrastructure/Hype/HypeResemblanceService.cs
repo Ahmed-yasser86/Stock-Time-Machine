@@ -15,7 +15,9 @@ public class HypeResemblanceService : IHypeResemblanceService
     // Degraded-mode bound only (reason: the in-memory fallback path does DB
     // vector reads per row; under a Qdrant outage the page must stay fast).
     // The primary vector path below is uncapped.
-    private const int MaxLibraryCases = 100;
+    // Public so the controller can hand the service exactly the bounded slice
+    // it would have taken from a fully loaded registry.
+    public const int MaxLibraryCases = 100;
     // Self-exclusion window: same-symbol cases this close share most of their
     // pre-peak window (and near-duplicate wire copies), so joins saturate at
     // 1.00 by construction. Resemblance must compare distinct events only.

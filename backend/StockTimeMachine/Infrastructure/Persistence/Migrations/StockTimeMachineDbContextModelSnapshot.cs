@@ -265,11 +265,34 @@ namespace StockTimeMachine.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
 
+                    b.Property<int>("SignalsVersion")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CompanySymbol");
 
                     b.ToTable("HypeCases", (string)null);
+                });
+
+            modelBuilder.Entity("StockTimeMachine.HypeCaseSignal", b =>
+                {
+                    b.Property<string>("CaseId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("SignalId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("CaseId", "SignalId");
+
+                    b.HasIndex("SignalId");
+
+                    b.ToTable("HypeCaseSignals", (string)null);
                 });
 
             modelBuilder.Entity("StockTimeMachine.InvestigationJob", b =>
@@ -443,6 +466,15 @@ namespace StockTimeMachine.Infrastructure.Persistence.Migrations
                     b.HasIndex("CompanySymbol", "FiledAt");
 
                     b.ToTable("SecFilings");
+                });
+
+            modelBuilder.Entity("StockTimeMachine.HypeCaseSignal", b =>
+                {
+                    b.HasOne("StockTimeMachine.HypeCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("StockTimeMachine.InvestigationJob", b =>

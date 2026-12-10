@@ -15,4 +15,17 @@ public interface IHypeCaseStore
     // resemblance and evaluation must see every case, not the N most recent.
     Task<IReadOnlyList<HypeCase>> ListAllAsync(CancellationToken ct = default);
     Task<int> CountAsync(CancellationToken ct = default);
+    // Bounded registry read with the same ordering as ListAllAsync, for the
+    // in-memory resemblance fallback (which only ever uses the first N).
+    Task<IReadOnlyList<HypeCase>> ListForMiningAsync(int take, CancellationToken ct = default);
+    // Supporting cases for one fired signal, no later than maxPeakDate,
+    // excluding excludeId. Reads the persisted signal index, never the whole
+    // registry.
+    Task<IReadOnlyList<HypeCase>> ListBySignalAsync(
+        string signalId, DateOnly maxPeakDate, string excludeId, CancellationToken ct = default);
+    // True when every registry case's index rows match the current evaluator.
+    Task<bool> SignalsIndexIsCurrentAsync(CancellationToken ct = default);
+    // Rebuild index rows for cases with missing/stale signals; returns the
+    // number of changed rows.
+    Task<int> BackfillSignalsAsync(CancellationToken ct = default);
 }

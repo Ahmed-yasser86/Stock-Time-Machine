@@ -245,11 +245,18 @@ public class HypeController : ControllerBase
             $"{cases.Count} cases", cases.Count));
 
         progress?.Report(new SnapshotProgress("matching", "started", "evaluating triggers"));
-        // Uncapped library read (reason: live matching must see the whole
-        // registry, not an arbitrary most-recent-N).
-        var library = await _cases.ListAllAsync(ct);
+        var libraryCount = await _cases.CountAsync(ct);
+        // Indexed path: supporters come from SQL per signal. If the signal
+        // index is stale (e.g. before the startup backfill), fall back to the
+        // original full-registry scan so results never silently change.
+        var indexed = await _cases.SignalsIndexIsCurrentAsync(ct);
+        var library = indexed ? null : await _cases.ListAllAsync(ct);
+        // The in-memory resemblance fallback only ever uses the first
+        // MaxLibraryCases rows, so hand it exactly that bounded slice.
+        var resemblanceLibrary = await _cases.ListForMiningAsync(
+            HypeResemblanceService.MaxLibraryCases, ct);
         progress?.Report(new SnapshotProgress("resembling", "started",
-            $"joining against {library.Count} registry cases"));
+            $"joining against {libraryCount} registry cases"));
         var peaks = new List<HypePeakDto>();
         foreach (var (current, move) in cases.Zip(window.KeyMoves, (c, m) => (c, m)))
         {
@@ -259,7 +266,9 @@ public class HypeController : ControllerBase
             {
                 foreach (var match in HypeSignals.Evaluate(detail))
                 {
-                    var supporting = HypeSupport.FindSupportingCases(library, match.SignalId, current.Id, move.Date, _logger);
+                    var supporting = indexed
+                        ? await SupportingFromIndexAsync(match.SignalId, move.Date, current.Id, ct)
+                        : HypeSupport.FindSupportingCases(library!, match.SignalId, current.Id, move.Date, _logger);
                     var supporters = supporting
                         .Select(s => new HypeCaseRefDto(
                             s.Row.Id, s.Row.CompanySymbol, s.Row.PeakDate,
@@ -286,7 +295,7 @@ public class HypeController : ControllerBase
                     try
                     {
                         resemblance = (await _resemblance.FindResemblingAsync(
-                                detail, match.TriggerThreadIds, library, ct))
+                                detail, match.TriggerThreadIds, resemblanceLibrary, ct))
                             .Select(r => new HypeResemblanceDto(
                                 r.CaseId, r.Symbol, r.PeakDate, r.Similarity, r.Kind, r.NewsSource ?? ""))
                             .ToList();
@@ -318,7 +327,7 @@ public class HypeController : ControllerBase
             // against the frozen registry row for this same case id.
             // No row yet (fresh investigation) or a match → no label.
             var recomputedNote = "";
-            var frozenRow = library.FirstOrDefault(r => r.Id == current.Id);
+            var frozenRow = await _cases.GetAsync(current.CompanySymbol, current.PeakDate, ct);
             if (detail is not null && frozenRow is not null)
             {
                 var frozen = HypeCaseLibrary.TryReadDetail(frozenRow);
@@ -341,8 +350,28 @@ public class HypeController : ControllerBase
             CompanyMapper.Map(_directory, window.CompanySymbol),
             parsedDate,
             selectedNewsSource,
-            library.Count,
+            libraryCount,
             peaks);
+    }
+
+    // Index-backed supporter search: the signal index bounds the read to cases
+    // that actually fired this signal, no later than the explained peak.
+    // Unreadable rows are skipped exactly as the full-scan path does.
+    private async Task<List<(HypeCase Row, HypeCaseDetail Detail)>> SupportingFromIndexAsync(
+        string signalId, DateOnly peakDate, string excludeId, CancellationToken ct)
+    {
+        var result = new List<(HypeCase Row, HypeCaseDetail Detail)>();
+        foreach (var row in await _cases.ListBySignalAsync(signalId, peakDate, excludeId, ct))
+        {
+            var detail = HypeCaseLibrary.TryReadDetail(row);
+            if (detail is null)
+            {
+                _logger.LogWarning("Skipping unreadable hype case {Id} in signal search", row.Id);
+                continue;
+            }
+            result.Add((row, detail));
+        }
+        return result;
     }
 
     // Opt-in analyst summary for one detected signal: grounded prose over the

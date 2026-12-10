@@ -7,6 +7,10 @@ namespace StockTimeMachine;
 // does not fire (absence of data must never read as a pattern).
 public static class HypeSignals
 {
+    // Bump whenever the firing rules below change: persisted index rows carry
+    // this version and a mismatch triggers the store's backfill.
+    public const int Version = 1;
+
     public static IReadOnlyList<HypeSignalMatch> Evaluate(HypeCaseDetail detail)
     {
         if (detail is null)

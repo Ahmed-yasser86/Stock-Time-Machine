@@ -23,6 +23,20 @@ public class HypeCase
     // Full HypeCaseDetail JSON (threads, regimes, evidence, reaction).
     public string CaseJson { get; set; } = "";
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    // Which signal-evaluator version produced this case's index rows. A
+    // mismatch means the rows are stale: staleness is detected per case even
+    // when a case legitimately fires no signals (no rows to observe).
+    public int SignalsVersion { get; set; }
+}
+
+// Persisted signal index: one row per (case, fired signal). Lets a signals
+// request query supporters in SQL instead of loading and re-evaluating the
+// whole registry. Written by HypeCaseStore, rebuilt by its backfill.
+public class HypeCaseSignal
+{
+    public string CaseId { get; set; } = "";
+    public string SignalId { get; set; } = "";
+    public int Version { get; set; }
 }
 
 public static class HypeCompleteness

@@ -19,6 +19,8 @@ public class StockTimeMachineDbContext : DbContext
     // Hype registry: DbSet addition only (existing code untouched).
     // EnsureCreatedAsync at startup creates the table on existing databases.
     public DbSet<HypeCase> HypeCases => Set<HypeCase>();
+    // Persisted signal index over HypeCases (case id -> fired signal id).
+    public DbSet<HypeCaseSignal> HypeCaseSignals => Set<HypeCaseSignal>();
     // Filing summaries table (additive, reason: hype structured filing
     // extraction). Same EnsureCreated note as HypeCases: on long-lived
     // databases the table needs a live CREATE TABLE (see plan notes).
@@ -126,6 +128,20 @@ public class StockTimeMachineDbContext : DbContext
             e.Property(h => h.Completeness).HasMaxLength(16);
             e.Property(h => h.DailyReturnPct).HasPrecision(18, 4);
             e.HasIndex(h => h.CompanySymbol);
+        });
+
+        // Signal index: queried by signal id, joined back to its case.
+        modelBuilder.Entity<HypeCaseSignal>(e =>
+        {
+            e.ToTable("HypeCaseSignals");
+            e.HasKey(s => new { s.CaseId, s.SignalId });
+            e.Property(s => s.CaseId).HasMaxLength(64);
+            e.Property(s => s.SignalId).HasMaxLength(64);
+            e.HasIndex(s => s.SignalId);
+            e.HasOne<HypeCase>()
+                .WithMany()
+                .HasForeignKey(s => s.CaseId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Filing summaries mapping (additive, reason: see DbSet note above).

@@ -219,6 +219,21 @@ if (!builder.Environment.IsEnvironment("Testing"))
                     await timeMachineDb.Database.MigrateAsync();
                 else
                     await timeMachineDb.Database.EnsureCreatedAsync();
+                // One-time (per evaluator version) signal-index backfill. The
+                // signals read path uses it to bound its registry query; if it
+                // fails, the path falls back to the full scan, so this is never
+                // fatal to startup.
+                try
+                {
+                    var caseStore = scope.ServiceProvider.GetRequiredService<IHypeCaseStore>();
+                    var changed = await caseStore.BackfillSignalsAsync();
+                    if (changed > 0)
+                        logger.LogInformation("Hype signal index backfilled ({Rows} rows)", changed);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Hype signal index backfill failed; signals fall back to a full scan");
+                }
                 if (attempt > 1)
                     logger.LogInformation("Database became available after {Attempts} attempts", attempt);
                 break;
