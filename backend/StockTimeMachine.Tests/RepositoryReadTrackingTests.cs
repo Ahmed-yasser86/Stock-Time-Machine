@@ -13,11 +13,22 @@ namespace StockTimeMachine.Tests;
 // one round-trip per row (or two reads where one join suffices).
 public sealed class QueryCounter : IQueryExpressionInterceptor
 {
-    public int Count;
+    private readonly List<string> _queries = new();
+
+    public int Count => _queries.Count;
+    public IReadOnlyList<string> Queries
+    {
+        get
+        {
+            lock (_queries)
+                return _queries.ToList();
+        }
+    }
 
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
     {
-        Interlocked.Increment(ref Count);
+        lock (_queries)
+            _queries.Add(queryExpression.ToString());
         return queryExpression;
     }
 }
@@ -167,5 +178,32 @@ public class RepositoryReadTrackingTests
 
         Assert.Single(rows);
         Assert.True(counter.Count == 1, $"compiled queries: {counter.Count}");
+    }
+
+    // Store paths must ask the database only about the keys they received,
+    // not load every existing key for the symbol on each call.
+    [Fact]
+    public async Task StorePrices_FiltersExistingKeysInTheQuery()
+    {
+        var counter = new QueryCounter();
+        var services = new ServiceCollection();
+        services.AddEntityFrameworkInMemoryDatabase();
+        services.AddSingleton<IInterceptor>(counter);
+        using var db = new StockTimeMachineDbContext(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .UseInternalServiceProvider(ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services))
+                .Options);
+        db.PricePoints.Add(new PricePoint { CompanySymbol = "TSLA", Date = new DateOnly(2020, 1, 2), Close = 100m });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+
+        await repo.StorePrices("TSLA", new[]
+        {
+            new PricePoint { Date = new DateOnly(2020, 1, 3), Close = 101m },
+        });
+
+        Assert.Contains(counter.Queries, q => q.Contains(".Contains("));
     }
 }

@@ -17,13 +17,22 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     public async Task StoreFilings(string companySymbol, IEnumerable<SecFiling> filings, CancellationToken ct = default)
     {
         var symbol = companySymbol.ToUpperInvariant();
+        var incoming = filings.ToList();
+        // Key-set read: ask only about the accessions in hand instead of
+        // loading the whole symbol history on every store.
+        var wanted = incoming
+            .Where(f => !string.IsNullOrEmpty(f.AccessionNumber))
+            .Select(f => f.AccessionNumber)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (wanted.Count == 0) return;
         var existing = await _db.SecFilings
-            .Where(f => f.CompanySymbol == symbol)
+            .Where(f => f.CompanySymbol == symbol && wanted.Contains(f.AccessionNumber))
             .Select(f => f.AccessionNumber)
             .ToListAsync(ct);
         var existingSet = new HashSet<string>(existing, StringComparer.Ordinal);
 
-        var newFilings = filings
+        var newFilings = incoming
             .Where(f => !string.IsNullOrEmpty(f.AccessionNumber) && !existingSet.Contains(f.AccessionNumber))
             .Select(f => { f.CompanySymbol = symbol; return f; })
             .ToList();
@@ -37,13 +46,18 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     public async Task StorePrices(string companySymbol, IEnumerable<PricePoint> prices, CancellationToken ct = default)
     {
         var symbol = companySymbol.ToUpperInvariant();
+        var incoming = prices.ToList();
+        if (incoming.Count == 0) return;
+        // Key-set read: only the dates about to be inserted, never the whole
+        // symbol history.
+        var wantedDates = incoming.Select(p => p.Date).Distinct().ToList();
         var existingDates = await _db.PricePoints
-            .Where(p => p.CompanySymbol == symbol)
+            .Where(p => p.CompanySymbol == symbol && wantedDates.Contains(p.Date))
             .Select(p => p.Date)
             .ToListAsync(ct);
         var existingSet = new HashSet<DateOnly>(existingDates);
 
-        var newPrices = prices
+        var newPrices = incoming
             .Where(p => !existingSet.Contains(p.Date))
             .Select(p => { p.CompanySymbol = symbol; return p; })
             .ToList();
