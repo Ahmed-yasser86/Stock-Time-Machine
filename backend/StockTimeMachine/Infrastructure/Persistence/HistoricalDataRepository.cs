@@ -215,8 +215,10 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     }
 
     public async Task<ArticleRelevance?> GetRelevance(string articleId, string symbol, CancellationToken ct = default) =>
-        await _db.ArticleRelevances.FirstOrDefaultAsync(
-            x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
+        await _db.ArticleRelevances
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
 
     public async Task<IReadOnlyDictionary<string, ArticleRelevance>> GetRelevances(
         IEnumerable<string> articleIds, string symbol, CancellationToken ct = default)
@@ -277,11 +279,14 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
 
     public async Task<ArticleSentiment?> GetSentiment(string articleId, string model, CancellationToken ct = default) =>
         await _db.ArticleSentiments
+            .AsNoTracking()
             .FirstOrDefaultAsync(x => x.ArticleId == articleId && x.Model == model, ct);
 
     public async Task<FilingSummaryRecord?> GetFilingSummary(string accessionNumber, CancellationToken ct = default) =>
-        await _db.FilingSummaries.FirstOrDefaultAsync(
-            f => f.AccessionNumber == accessionNumber, ct);
+        await _db.FilingSummaries
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                f => f.AccessionNumber == accessionNumber, ct);
 
     public async Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default)
     {
@@ -372,19 +377,21 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
     {
         var normalized = symbol.ToUpperInvariant();
         var cutoff = TemporalBoundary.GetCutoffUtc(asOfDate);
-        var ids = await _db.NewsArticles
-            .Where(n => n.CompanySymbol == normalized && n.PublishedAt <= cutoff)
-            .Select(n => n.Id)
-            .ToListAsync(ct);
-        var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
-        // No take: the cutoff join stays in memory (as before), but every
-        // eligible row now flows to the review queue instead of the top 10.
-        return (await _db.ArticleRelevances
+        // One SQL join instead of two reads plus an in-memory set filter:
+        // the cutoff stays on the news side, the uncertainty filter and the
+        // ordering stay on the relevance side. No take: every eligible row
+        // flows to the review queue.
+        return await _db.ArticleRelevances
+            .AsNoTracking()
             .Where(x => x.Symbol == normalized && x.Decision == RelevanceDecisions.Uncertain)
-            .OrderByDescending(x => x.Confidence)
-            .ToListAsync(ct))
-            .Where(x => idSet.Contains(x.ArticleId))
-            .ToList();
+            .Join(_db.NewsArticles,
+                x => x.ArticleId,
+                n => n.Id,
+                (x, n) => new { Relevance = x, News = n })
+            .Where(p => p.News.CompanySymbol == normalized && p.News.PublishedAt <= cutoff)
+            .OrderByDescending(p => p.Relevance.Confidence)
+            .Select(p => p.Relevance)
+            .ToListAsync(ct);
     }
 
     public async Task<bool> SetRelevanceDecision(string articleId, string symbol, string decision, string source, CancellationToken ct = default)
