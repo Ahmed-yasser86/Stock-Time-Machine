@@ -150,6 +150,7 @@ public class HypeController : ControllerBase
         Response.ContentType = "text/event-stream";
         Response.Headers.CacheControl = "no-cache";
 
+        OrderedProgress<SnapshotProgress>? pending = null;
         try
         {
             var rows = new List<HypeSectorRowDto>();
@@ -165,8 +166,10 @@ public class HypeController : ControllerBase
                         count = stage.Count
                     }, ct),
                     _ => { });
+                pending = progress;
                 rows.Add(await BuildSectorRowAsync(symbol, parsedDate, newsSource, progress, ct));
                 await progress.FlushAsync();
+                pending = null;
                 await SseWriter.WriteEventAsync(Response, "row", rows[^1], ct);
             }
             await SseWriter.WriteEventAsync(Response, "sector", new HypeSectorResponse(parsedDate, normalizedSource, rows), ct);
@@ -175,7 +178,17 @@ public class HypeController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Hype sector stream failed for {Symbols} on {Date}", symbols, parsedDate);
+            // The stage writer and this error event share the response stream.
+            if (pending is not null)
+                await pending.DisposeAsync();
             await SseWriter.WriteEventAsync(Response, "error", new { detail = "Something went wrong. Please try again." }, ct);
+        }
+        finally
+        {
+            // Cancellation leaves the loop without flushing: always complete
+            // the writer so it cannot outlive the request.
+            if (pending is not null)
+                await pending.DisposeAsync();
         }
     }
 

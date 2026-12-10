@@ -10,8 +10,10 @@ namespace StockTimeMachine;
 // - Persisted BEFORE the pipeline starts: disconnects never stop the job.
 // - Hard timeout from Start (60 minutes default): OCE becomes `timeout`,
 //   terminal and persisted; resources disposed via the continuation.
-// - Synchronous progress fan-in: stage order in the store matches emission
-//   order (Progress<T> would scramble it across threads).
+// - Ordered, non-blocking progress: stage reports queue and one writer drains
+//   them in order on its OWN scope and DbContext. Progress<T> would scramble
+//   order across threads, and a DbContext is not thread-safe, so the writer
+//   must never share the pipeline's context.
 // - Terminal jobs leave the live map; rows stay queryable until pruned.
 public class InvestigationJobRunner : IInvestigationJobRunner
 {
@@ -92,9 +94,13 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         var moves = scope.ServiceProvider.GetRequiredService<IMoveDetectionService>();
         var narratives = scope.ServiceProvider.GetRequiredService<INarrativeService>();
         // One writer drains stage reports in order; the pipeline never blocks
-        // on the database write inside a progress callback.
+        // on the database write inside a progress callback. The writer runs on
+        // a thread-pool thread, so it resolves the job store from its own
+        // scope: sharing the pipeline's DbContext would be a data race.
+        using var writerScope = _scopes.CreateScope();
+        var stageStore = writerScope.ServiceProvider.GetRequiredService<IInvestigationJobStore>();
         await using var progress = new OrderedProgress<SnapshotProgress>(
-            stage => store.AppendStageAsync(id, new JobStage
+            stage => stageStore.AppendStageAsync(id, new JobStage
             {
                 Stage = stage.Stage,
                 State = stage.State,
@@ -148,8 +154,8 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // Drain before the terminal write: the stage writer shares this
-            // scope's DbContext and must not run alongside it.
+            // Drain before the terminal write so no stage write is left in
+            // flight; the writer's own scope is disposed at method exit.
             await progress.DisposeAsync();
             await store.FailAsync(id, JobStatuses.Timeout,
                 $"Exceeded the {_timeout.TotalMinutes:0.###}-minute execution limit.", CancellationToken.None);

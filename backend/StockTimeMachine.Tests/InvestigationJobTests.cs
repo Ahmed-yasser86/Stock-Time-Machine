@@ -317,11 +317,21 @@ public class InvestigationJobTests
 
         public int Prunes { get; private set; }
         public int Reaps { get; private set; }
+        public int StageAppends { get; private set; }
+        public int Completes { get; private set; }
 
         public Task<InvestigationJob> CreateAsync(InvestigationJob job, CancellationToken ct = default) => _inner.CreateAsync(job, ct);
         public Task<InvestigationJob?> GetAsync(string id, CancellationToken ct = default) => _inner.GetAsync(id, ct);
-        public Task AppendStageAsync(string id, JobStage stage, CancellationToken ct = default) => _inner.AppendStageAsync(id, stage, ct);
-        public Task<bool> CompleteAsync(string id, string movesJson, string narrativesJson, CancellationToken ct = default) => _inner.CompleteAsync(id, movesJson, narrativesJson, ct);
+        public Task AppendStageAsync(string id, JobStage stage, CancellationToken ct = default)
+        {
+            StageAppends++;
+            return _inner.AppendStageAsync(id, stage, ct);
+        }
+        public Task<bool> CompleteAsync(string id, string movesJson, string narrativesJson, CancellationToken ct = default)
+        {
+            Completes++;
+            return _inner.CompleteAsync(id, movesJson, narrativesJson, ct);
+        }
         public Task<bool> UpdateMovesJsonAsync(string id, string movesJson, CancellationToken ct = default) => _inner.UpdateMovesJsonAsync(id, movesJson, ct);
         public Task<bool> FailAsync(string id, string status, string? error, CancellationToken ct = default) => _inner.FailAsync(id, status, error, ct);
         public Task ReapStaleAsync(TimeSpan timeout, CancellationToken ct = default)
@@ -362,6 +372,52 @@ public class InvestigationJobTests
         await runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);
 
         Assert.Equal(0, store.Prunes);
+    }
+
+    // The progress writer drains on a thread-pool thread, so it must never
+    // share the pipeline's scoped DbContext: its store comes from its own scope.
+    [Fact]
+    public async Task Runner_StageWriter_UsesItsOwnScope()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        StockTimeMachineDbContext NewDb() => new(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+        var stores = new List<CountingJobStore>();
+        var factory = new MapScopeFactory(() =>
+        {
+            var store = new CountingJobStore(
+                new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance));
+            stores.Add(store);
+            return new MapProvider(new Dictionary<Type, object>
+            {
+                [typeof(IInvestigationJobStore)] = store,
+                [typeof(IMoveDetectionService)] = new FastMoves(),
+                [typeof(INarrativeService)] = new FastNarratives(),
+            });
+        });
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jobs:TimeoutMinutes"] = "60",
+        }).Build();
+        var runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+
+        var id = await runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);
+
+        InvestigationJob? job = null;
+        for (var i = 0; i < 100 && (job is null || !JobStatuses.IsTerminal(job.Status)); i++)
+        {
+            await Task.Delay(50);
+            using var db = NewDb();
+            job = await new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance).GetAsync(id);
+        }
+        Assert.NotNull(job);
+        Assert.Equal(JobStatuses.Complete, job!.Status);
+
+        var writer = Assert.Single(stores, s => s.StageAppends > 0);
+        var pipeline = Assert.Single(stores, s => s.Completes > 0);
+        Assert.NotSame(writer, pipeline);
+        Assert.Equal(0, writer.Completes);
     }
 
     [Fact]
