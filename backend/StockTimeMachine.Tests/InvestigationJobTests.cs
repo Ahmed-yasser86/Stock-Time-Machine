@@ -126,6 +126,43 @@ public class InvestigationJobTests
         }
     }
 
+    // Production shape: the SSE request keeps ONE DbContext for its whole
+    // polling loop, while the runner completes the job in another scope. A
+    // tracked entity is not refreshed by later queries, so the loop must not
+    // observe a stale status.
+    [Fact]
+    public async Task GetAsync_SeesCompletionWrittenByAnotherScope()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        StockTimeMachineDbContext NewDb() => new(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+        using var pollingDb = NewDb();
+        var pollingStore = new InvestigationJobStore(
+            pollingDb, NullLogger<InvestigationJobStore>.Instance);
+        using var runnerDb = NewDb();
+        var runnerStore = new InvestigationJobStore(
+            runnerDb, NullLogger<InvestigationJobStore>.Instance);
+
+        runnerDb.InvestigationJobs.Add(new InvestigationJob
+        {
+            Id = "job-1",
+            CompanySymbol = "TSLA",
+            Status = JobStatuses.Running,
+            CreatedAtUtc = DateTime.UtcNow,
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await runnerDb.SaveChangesAsync();
+
+        var first = await pollingStore.GetAsync("job-1");
+        Assert.Equal(JobStatuses.Running, first!.Status);
+
+        Assert.True(await runnerStore.CompleteAsync("job-1", "{}", "{}"));
+
+        var second = await pollingStore.GetAsync("job-1");
+        Assert.Equal(JobStatuses.Complete, second!.Status);
+    }
+
     [Fact]
     public async Task Runner_CompletesAndPersistsPayloads()
     {

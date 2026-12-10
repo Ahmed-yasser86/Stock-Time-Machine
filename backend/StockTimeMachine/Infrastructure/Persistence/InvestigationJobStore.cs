@@ -24,8 +24,13 @@ public class InvestigationJobStore : IInvestigationJobStore
         return job;
     }
 
+    // Read-only lookup: no tracking. The SSE polling loop keeps one DbContext
+    // for the whole request, so a tracked entity would never observe the
+    // runner's completion from another scope (EF does not refresh tracked
+    // values) and the stream would never deliver its final events.
     public async Task<InvestigationJob?> GetAsync(string id, CancellationToken ct = default) =>
         await _db.InvestigationJobs
+            .AsNoTracking()
             .Include(j => j.Stages)
             .FirstOrDefaultAsync(j => j.Id == id, ct);
 
