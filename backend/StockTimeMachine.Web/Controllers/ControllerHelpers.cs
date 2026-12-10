@@ -25,7 +25,11 @@ public static class RequestValidation
 
     public static DateOnly RequireDate(string? date)
     {
-        if (!DateOnly.TryParse(date, out var parsedDate))
+        // Exact, culture-invariant shape: "01/02/2026" must not be guessed as
+        // January 2 or February 1 depending on the host locale.
+        if (!DateOnly.TryParseExact(date?.Trim(), "yyyy-MM-dd",
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var parsedDate))
             throw new InvalidHistoricalDateException("Date must be a valid yyyy-MM-dd value.");
         return parsedDate;
     }

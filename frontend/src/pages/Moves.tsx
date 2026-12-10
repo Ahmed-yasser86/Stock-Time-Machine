@@ -315,7 +315,7 @@ export default function Moves() {
           {data.company.exchange && <Badge variant="outline">{data.company.exchange}</Badge>}
         </div>
         <p className="text-lg text-fg-muted">
-          The 100 trading days leading up to the decision —{' '}
+          The {s.tradingDays} trading days leading up to the decision (up to 100) —{' '}
           <strong className="text-fg">{fmtDate(data.decisionDate)}</strong>.
         </p>
         <CutoffRule date={data.decisionDate} label="Lens ends here — decision moment" />
@@ -435,7 +435,7 @@ export default function Moves() {
               <CardContent className="space-y-4 pt-6">
                 <div className="flex flex-wrap items-end gap-x-8 gap-y-2">
                   <div>
-                    <p className="text-xs text-fg-dim">100-day cumulative return</p>
+                    <p className="text-xs text-fg-dim">Cumulative return over {s.tradingDays} trading days</p>
                     <p className="font-mono text-3xl font-semibold tabular">
                       {s.cumulativeReturnPct > 0 ? '+' : ''}{s.cumulativeReturnPct.toFixed(2)}%
                     </p>

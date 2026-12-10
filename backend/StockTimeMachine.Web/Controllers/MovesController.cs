@@ -121,7 +121,7 @@ public class MovesController : ControllerBase
                 else
                 {
                     var detail = job.Status == JobStatuses.Timeout
-                        ? "The investigation exceeded its one-hour limit and was stopped."
+                        ? $"The investigation exceeded its {_runner.Timeout.TotalMinutes:0.###}-minute limit and was stopped."
                         : "Something went wrong. Please try again.";
                     await SseWriter.WriteEventAsync(Response, "error", new { detail }, ct);
                 }

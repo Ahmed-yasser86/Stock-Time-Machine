@@ -23,4 +23,20 @@ public class RequestValidationTests
     {
         Assert.Equal("BRK.B", RequestValidation.RequireSymbol(" BRK.B "));
     }
+
+    [Theory]
+    [InlineData("01/02/2026")]
+    [InlineData("2026-13-01")]
+    [InlineData("16-06-2026")]
+    [InlineData("")]
+    public void RequireDate_NonIsoShape_Throws(string raw)
+    {
+        Assert.Throws<InvalidHistoricalDateException>(() => RequestValidation.RequireDate(raw));
+    }
+
+    [Fact]
+    public void RequireDate_IsoShape_ReturnsDate()
+    {
+        Assert.Equal(new DateOnly(2026, 6, 15), RequestValidation.RequireDate(" 2026-06-15 "));
+    }
 }

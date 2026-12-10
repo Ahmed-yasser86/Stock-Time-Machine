@@ -97,7 +97,7 @@ public static class MaterialityRules
     };
 
     // Name words too generic to identify a company on their own.
-    private static readonly ISet<string> NameStoplicht = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly ISet<string> NameStoplist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "inc", "incorporated", "corp", "corporation", "company", "co", "ltd", "limited",
         "holdings", "group", "the",
@@ -137,7 +137,7 @@ public static class MaterialityRules
         foreach (Match m in Regex.Matches(name, @"[A-Za-z][A-Za-z.'&\-]*"))
         {
             var word = m.Value.Trim('.', '\'', '&', '-');
-            if (word.Length < 5 || NameStoplicht.Contains(word))
+            if (word.Length < 5 || NameStoplist.Contains(word))
                 continue;
             if (Regex.IsMatch(text, @"\b" + Regex.Escape(word) + @"\b", RegexOptions.IgnoreCase))
                 return true;

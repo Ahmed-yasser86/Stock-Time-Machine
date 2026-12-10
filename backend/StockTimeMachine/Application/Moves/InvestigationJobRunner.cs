@@ -158,7 +158,7 @@ public class InvestigationJobRunner : IInvestigationJobRunner
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             await store.FailAsync(id, JobStatuses.Timeout,
-                "Exceeded the 60-minute execution limit.", CancellationToken.None);
+                $"Exceeded the {_timeout.TotalMinutes:0.###}-minute execution limit.", CancellationToken.None);
         }
         catch (Exception ex)
         {

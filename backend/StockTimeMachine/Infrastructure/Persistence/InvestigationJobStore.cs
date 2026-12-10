@@ -108,7 +108,7 @@ public class InvestigationJobStore : IInvestigationJobStore
         foreach (var job in stale)
         {
             job.Status = JobStatuses.Timeout;
-            job.Error = "Exceeded the 60-minute execution limit.";
+            job.Error = $"Exceeded the {timeout.TotalMinutes:0.###}-minute execution limit.";
             job.UpdatedAtUtc = DateTime.UtcNow;
         }
         if (stale.Count > 0)

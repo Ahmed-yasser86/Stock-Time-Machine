@@ -49,7 +49,7 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddDbContext<StockTimeMachineDbContext>(options =>
+builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("StockTimeMachineDb"),
         sqlOptions => sqlOptions.EnableRetryOnFailure(
