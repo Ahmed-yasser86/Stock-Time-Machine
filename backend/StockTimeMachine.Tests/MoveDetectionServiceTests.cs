@@ -416,6 +416,7 @@ public class MoveDetectionServiceTests
         public Task StoreSentiments(IEnumerable<ArticleSentiment> rows, CancellationToken ct = default) => _inner.StoreSentiments(rows, ct);
         // Decorator addition (reason: hype filing summaries persistence).
         public Task<FilingSummaryRecord?> GetFilingSummary(string accession, CancellationToken ct = default) => _inner.GetFilingSummary(accession, ct);
+        public Task<IReadOnlyDictionary<string, FilingSummaryRecord>> GetFilingSummaries(IEnumerable<string> accessions, CancellationToken ct = default) => _inner.GetFilingSummaries(accessions, ct);
         public Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default) => _inner.StoreFilingSummary(row, ct);
         public Task StorePrices(string s, IEnumerable<PricePoint> p, CancellationToken ct = default) => _inner.StorePrices(s, p, ct);
         public Task StoreNews(string s, IEnumerable<NewsArticle> n, CancellationToken ct = default) => _inner.StoreNews(s, n, ct);

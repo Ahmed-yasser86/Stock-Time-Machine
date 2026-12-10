@@ -211,27 +211,31 @@ public class HypeResemblanceService : IHypeResemblanceService
     {
         var inputs = new List<HypeCaseVector.FilingVectorInput>();
         // No take (reason: same as indexer — every stored summary shapes
-        // the query vector; reads are cheap PK lookups).
-        foreach (var filing in detail.Evidence.Filings)
+        // the query vector). One key-set read for the whole filing list.
+        // Same legacy fallback as indexer/briefs: derive from directory URL
+        // when the frozen row predates accession storage.
+        var accessions = detail.Evidence.Filings
+            .Select(f => string.IsNullOrWhiteSpace(f.AccessionNumber)
+                ? HypeFilingService.DeriveAccessionNumber(f.Url)
+                : f.AccessionNumber)
+            .Where(a => !string.IsNullOrWhiteSpace(a))
+            .ToList();
+        if (accessions.Count == 0)
+            return inputs;
+        IReadOnlyDictionary<string, FilingSummaryRecord> rows;
+        try
         {
-            // Same legacy fallback as indexer/briefs: derive from directory
-            // URL when the frozen row predates accession storage.
-            var accession = string.IsNullOrWhiteSpace(filing.AccessionNumber)
-                ? HypeFilingService.DeriveAccessionNumber(filing.Url)
-                : filing.AccessionNumber;
-            if (string.IsNullOrWhiteSpace(accession))
-                continue;
-            try
-            {
-                var row = await _filings.GetFilingSummary(accession, ct);
-                if (row is null)
-                    continue;
+            rows = await _filings.GetFilingSummaries(accessions, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Structural filing batch read failed; contributing no filing dims");
+            return inputs;
+        }
+        foreach (var accession in accessions)
+        {
+            if (rows.TryGetValue(accession, out var row))
                 inputs.Add(HypeCaseVector.FromRecord(row, row.StructuredJson));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Structural filing input miss for {Accession}", accession);
-            }
         }
         return inputs;
     }

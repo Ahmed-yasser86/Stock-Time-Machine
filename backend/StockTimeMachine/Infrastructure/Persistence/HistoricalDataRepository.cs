@@ -288,6 +288,22 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
             .FirstOrDefaultAsync(
                 f => f.AccessionNumber == accessionNumber, ct);
 
+    public async Task<IReadOnlyDictionary<string, FilingSummaryRecord>> GetFilingSummaries(
+        IEnumerable<string> accessionNumbers, CancellationToken ct = default)
+    {
+        var wanted = accessionNumbers
+            .Where(a => !string.IsNullOrEmpty(a))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (wanted.Count == 0)
+            return new Dictionary<string, FilingSummaryRecord>(StringComparer.Ordinal);
+        var rows = await _db.FilingSummaries
+            .AsNoTracking()
+            .Where(f => wanted.Contains(f.AccessionNumber))
+            .ToListAsync(ct);
+        return rows.ToDictionary(f => f.AccessionNumber, StringComparer.Ordinal);
+    }
+
     public async Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default)
     {
         var existing = await _db.FilingSummaries.FindAsync(new object[] { row.AccessionNumber }, ct);

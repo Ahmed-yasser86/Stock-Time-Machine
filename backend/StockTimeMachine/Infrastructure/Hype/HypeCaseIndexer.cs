@@ -139,27 +139,31 @@ public class HypeCaseIndexer : IHypeCaseIndexer
         HypeCaseDetail detail, CancellationToken ct)
     {
         var inputs = new List<HypeCaseVector.FilingVectorInput>();
-        // No take: filing vector dims aggregate over every stored summary;
-        // reads are indexed PK lookups, and missing rows simply contribute
-        // nothing. Truncating here would silently drop regulatory dimensions.
-        foreach (var filing in detail.Evidence.Filings)
+        // No take: filing vector dims aggregate over every stored summary and
+        // missing rows simply contribute nothing. One key-set read for the
+        // whole filing list instead of a lookup per filing.
+        var accessions = detail.Evidence.Filings
+            .Select(f => string.IsNullOrWhiteSpace(f.AccessionNumber)
+                ? HypeFilingService.DeriveAccessionNumber(f.Url)
+                : f.AccessionNumber)
+            .Where(a => !string.IsNullOrWhiteSpace(a))
+            .ToList();
+        if (accessions.Count == 0)
+            return inputs;
+        IReadOnlyDictionary<string, FilingSummaryRecord> rows;
+        try
         {
-            var accession = string.IsNullOrWhiteSpace(filing.AccessionNumber)
-                ? HypeFilingService.DeriveAccessionNumber(filing.Url)
-                : filing.AccessionNumber;
-            if (string.IsNullOrWhiteSpace(accession))
-                continue;
-            try
-            {
-                var row = await _filingsRepo.GetFilingSummary(accession, ct);
-                if (row is null)
-                    continue;
+            rows = await _filingsRepo.GetFilingSummaries(accessions, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Filing summary batch read failed; contributing no filing dims");
+            return inputs;
+        }
+        foreach (var accession in accessions)
+        {
+            if (rows.TryGetValue(accession, out var row))
                 inputs.Add(HypeCaseVector.FromRecord(row, row.StructuredJson));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Filing vector input miss for {Accession}", filing.AccessionNumber);
-            }
         }
         return inputs;
     }
