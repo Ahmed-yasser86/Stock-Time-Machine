@@ -99,11 +99,12 @@ public class InvestigationJobTests
         public InvestigationJobStore Store =>
             new(NewScopedDb(), NullLogger<InvestigationJobStore>.Instance);
 
-        public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60)
+        public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60, int maxConcurrent = 2)
         {
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Jobs:TimeoutMinutes"] = timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Jobs:MaxConcurrent"] = maxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }).Build();
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
             {
@@ -310,7 +311,11 @@ public class InvestigationJobTests
     [Fact]
     public async Task Runner_ConcurrentJobs_AllComplete()
     {
-        var h = new Harness(new FastMoves(), new FastNarratives());
+        // Capacity matches the number of jobs started: the point of this test
+        // is that concurrent pipelines all finish, not that excess posts are
+        // rejected (the capacity gate has its own tests). A smaller cap made
+        // the outcome depend on how fast earlier jobs released their slot.
+        var h = new Harness(new FastMoves(), new FastNarratives(), maxConcurrent: 5);
 
         var ids = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ =>
             h.Runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt)));
@@ -320,6 +325,12 @@ public class InvestigationJobTests
             var job = await h.WaitForTerminal(id);
             Assert.Equal(JobStatuses.Complete, job!.Status);
         }
+
+        // The slot is released by the task continuation, which runs after the
+        // job is already terminal; wait for the drain instead of assuming it.
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (h.Runner.RunningCount != 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(50);
         Assert.Equal(0, h.Runner.RunningCount);
     }
 }
