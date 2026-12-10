@@ -163,6 +163,43 @@ public class InvestigationJobTests
         Assert.Equal(JobStatuses.Complete, second!.Status);
     }
 
+    // PERF-005: the backfill enumerates jobs in bounded pages without the
+    // stage graph, in a stable order the caller can advance through.
+    [Fact]
+    public async Task ListForBackfillAsync_PagesInKeyOrderWithoutStages()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        StockTimeMachineDbContext NewDb() => new(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+        using (var seed = NewDb())
+        {
+            for (int i = 0; i < 5; i++)
+                seed.InvestigationJobs.Add(new InvestigationJob
+                {
+                    Id = $"job-{i}",
+                    CompanySymbol = "TSLA",
+                    Status = JobStatuses.Complete,
+                    MovesJson = $"{{\"i\":{i}}}",
+                    CreatedAtUtc = DateTime.UtcNow,
+                    UpdatedAtUtc = DateTime.UtcNow,
+                    Stages = { new JobStage { Stage = "detecting", State = "complete" } },
+                });
+            await seed.SaveChangesAsync();
+        }
+        using var db = NewDb();
+        var store = new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance);
+
+        var first = await store.ListForBackfillAsync(0, 2);
+        var second = await store.ListForBackfillAsync(2, 2);
+        var last = await store.ListForBackfillAsync(4, 2);
+
+        Assert.Equal(new[] { "job-0", "job-1" }, first.Select(j => j.Id));
+        Assert.Equal(new[] { "job-2", "job-3" }, second.Select(j => j.Id));
+        Assert.Equal(new[] { "job-4" }, last.Select(j => j.Id));
+        Assert.All(first.Concat(second).Concat(last), j => Assert.Empty(j.Stages));
+    }
+
     [Fact]
     public async Task Runner_CompletesAndPersistsPayloads()
     {

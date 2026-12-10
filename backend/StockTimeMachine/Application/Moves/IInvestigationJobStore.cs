@@ -18,7 +18,9 @@ public interface IInvestigationJobStore
     Task ReapStaleAsync(TimeSpan timeout, CancellationToken ct = default);
     // Bounded table growth: drop terminal jobs older than the retention.
     Task PruneAsync(TimeSpan retention, CancellationToken ct = default);
-    // Backfill enumeration: all rows newest-first (table is retention-
-    // bounded, so this stays small). Readers filter by status themselves.
-    Task<IReadOnlyList<InvestigationJob>> ListAllAsync(CancellationToken ct = default);
+    // Backfill enumeration, one bounded page at a time. Ordered by Id so the
+    // caller can advance with skip += page.Count; only the columns the
+    // backfill needs are projected (never the stage graph).
+    Task<IReadOnlyList<InvestigationJob>> ListForBackfillAsync(
+        int skip, int take, CancellationToken ct = default);
 }

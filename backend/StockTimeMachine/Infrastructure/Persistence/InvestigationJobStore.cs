@@ -123,10 +123,20 @@ public class InvestigationJobStore : IInvestigationJobStore
         }
     }
 
-    public async Task<IReadOnlyList<InvestigationJob>> ListAllAsync(CancellationToken ct = default) =>
+    public async Task<IReadOnlyList<InvestigationJob>> ListForBackfillAsync(
+        int skip, int take, CancellationToken ct = default) =>
         await _db.InvestigationJobs
-            .Include(j => j.Stages)
-            .OrderByDescending(j => j.UpdatedAtUtc)
+            .AsNoTracking()
+            .OrderBy(j => j.Id)
+            .Skip(Math.Max(0, skip))
+            .Take(Math.Clamp(take, 1, 500))
+            // Projection only: the backfill reads the payload, never stages.
+            .Select(j => new InvestigationJob
+            {
+                Id = j.Id,
+                Status = j.Status,
+                MovesJson = j.MovesJson,
+            })
             .ToListAsync(ct);
 
     public async Task PruneAsync(TimeSpan retention, CancellationToken ct = default)

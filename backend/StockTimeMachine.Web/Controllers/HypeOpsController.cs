@@ -158,33 +158,44 @@ public class HypeOpsController : ControllerBase
             }
         }
 
-        foreach (var job in await _jobs.ListAllAsync(ct))
+        // Bounded pages (key order is stable and the backfill never inserts or
+        // deletes jobs), so memory stays flat regardless of table size.
+        const int backfillPageSize = 200;
+        for (var skip = 0; ; skip += backfillPageSize)
         {
-            ct.ThrowIfCancellationRequested();
-            if (job.Status == JobStatuses.Running || string.IsNullOrWhiteSpace(job.MovesJson))
+            var page = await _jobs.ListForBackfillAsync(skip, backfillPageSize, ct);
+            if (page.Count == 0)
+                break;
+            foreach (var job in page)
             {
-                jobsSkipped++;
-                continue;
-            }
-            try
-            {
-                var window = System.Text.Json.JsonSerializer.Deserialize<MovesWindow>(job.MovesJson, HypeStreamJson);
-                if (window is null || !RegulatoryBackfill.MigrateMovesWindow(window))
+                ct.ThrowIfCancellationRequested();
+                if (job.Status == JobStatuses.Running || string.IsNullOrWhiteSpace(job.MovesJson))
                 {
                     jobsSkipped++;
                     continue;
                 }
-                if (!await _jobs.UpdateMovesJsonAsync(job.Id,
-                    System.Text.Json.JsonSerializer.Serialize(window, HypeStreamJson), ct))
+                try
+                {
+                    var window = System.Text.Json.JsonSerializer.Deserialize<MovesWindow>(job.MovesJson, HypeStreamJson);
+                    if (window is null || !RegulatoryBackfill.MigrateMovesWindow(window))
+                    {
+                        jobsSkipped++;
+                        continue;
+                    }
+                    if (!await _jobs.UpdateMovesJsonAsync(job.Id,
+                        System.Text.Json.JsonSerializer.Serialize(window, HypeStreamJson), ct))
+                        jobsSkipped++;
+                    else
+                        jobsUpdated++;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Regulatory backfill failed for job {Job}; continuing", job.Id);
                     jobsSkipped++;
-                else
-                    jobsUpdated++;
+                }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Regulatory backfill failed for job {Job}; continuing", job.Id);
-                jobsSkipped++;
-            }
+            if (page.Count < backfillPageSize)
+                break;
         }
 
         _logger.LogInformation(
