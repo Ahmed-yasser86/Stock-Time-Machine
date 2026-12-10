@@ -157,8 +157,8 @@ public class RelevanceGateTests
     public async Task ClassifyAsync_StoreFailure_VerdictsStillApply()
     {
         var repo = new Mock<IHistoricalDataRepository>(MockBehavior.Strict);
-        repo.Setup(r => r.GetRelevance(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ArticleRelevance?)null);
+        repo.Setup(r => r.GetRelevances(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal));
         repo.Setup(r => r.StoreRelevances(It.IsAny<IEnumerable<ArticleRelevance>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("db down"));
         var sut = new RelevanceService(repo.Object, repo.Object,

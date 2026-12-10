@@ -81,24 +81,18 @@ public class RelevanceService : IRelevanceService
                 continue;
             }
             result.QueriesRun++;
-            var fresh = new List<NewsArticle>();
-            foreach (var article in found)
+            var eligible = found.Where(a => a.PublishedAt <= cutoff).ToList();
+            IReadOnlyDictionary<string, ArticleRelevance> cachedById;
+            try
             {
-                if (article.PublishedAt > cutoff)
-                    continue;
-                ArticleRelevance? existing = null;
-                try
-                {
-                    existing = await _aiCache.GetRelevance(article.Id, normalized, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Expansion cache check failed for {Article}", article.Id);
-                }
-                if (existing is not null)
-                    continue;
-                fresh.Add(article);
+                cachedById = await _aiCache.GetRelevances(eligible.Select(a => a.Id), normalized, ct);
             }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Expansion cache read failed; treating the set as uncached");
+                cachedById = new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal);
+            }
+            var fresh = eligible.Where(a => !cachedById.ContainsKey(a.Id)).ToList();
             if (fresh.Count == 0)
                 continue;
             try
@@ -149,17 +143,22 @@ public class RelevanceService : IRelevanceService
         var normalized = symbol.Trim().ToUpperInvariant();
         var result = new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal);
         var missing = new List<NewsArticle>();
+        // One key-set read for the whole candidate set (was one round-trip per
+        // article). A read failure degrades the set to "uncached" exactly as
+        // the per-article failure did.
+        IReadOnlyDictionary<string, ArticleRelevance> cachedById;
+        try
+        {
+            cachedById = await _aiCache.GetRelevances(articles.Select(a => a.Id), normalized, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Relevance cache read failed; treating the set as uncached");
+            cachedById = new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal);
+        }
         foreach (var article in articles)
         {
-            ArticleRelevance? cached = null;
-            try
-            {
-                cached = await _aiCache.GetRelevance(article.Id, normalized, ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Relevance cache read miss for {Article}", article.Id);
-            }
+            cachedById.TryGetValue(article.Id, out var cached);
             if (cached is null)
             {
                 missing.Add(article);

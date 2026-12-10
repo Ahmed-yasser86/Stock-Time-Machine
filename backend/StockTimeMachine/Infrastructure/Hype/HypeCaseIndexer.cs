@@ -53,20 +53,30 @@ public class HypeCaseIndexer : IHypeCaseIndexer
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var vectors = new List<(string ArticleId, float[] Vector)>();
+        // One key-set read for the whole thread id set (was one round-trip each).
+        IReadOnlyDictionary<string, ArticleEmbedding> cached;
+        try
+        {
+            cached = await _aiCache.GetEmbeddings(ids, model, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Indexer cache read failed; treating the set as uncached");
+            cached = new Dictionary<string, ArticleEmbedding>(StringComparer.Ordinal);
+        }
         foreach (var id in ids)
         {
+            if (!cached.TryGetValue(id, out var row) || string.IsNullOrWhiteSpace(row.VectorJson))
+                continue;
             try
             {
-                var row = await _aiCache.GetEmbedding(id, model, ct);
-                if (row is null || string.IsNullOrWhiteSpace(row.VectorJson))
-                    continue;
                 var vec = JsonSerializer.Deserialize<float[]>(row.VectorJson);
                 if (vec is { Length: > 0 })
                     vectors.Add((id, vec));
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Indexer cache miss for {Article}", id);
+                _logger.LogDebug(ex, "Indexer cached vector unreadable for {Article}", id);
             }
         }
         // Case-level pattern point: needs no threads, only any measurable

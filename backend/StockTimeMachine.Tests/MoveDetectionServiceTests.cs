@@ -403,12 +403,17 @@ public class MoveDetectionServiceTests
         public Task<IReadOnlyList<SecFiling>> GetFilingsAfter(string s, DateOnly d, int days = 30, CancellationToken ct = default) => _inner.GetFilingsAfter(s, d, days, ct);
         public Task<ArticleEmbedding?> GetEmbedding(string id, string model, CancellationToken ct = default) => _inner.GetEmbedding(id, model, ct);
         public Task StoreEmbedding(ArticleEmbedding e, CancellationToken ct = default) => _inner.StoreEmbedding(e, ct);
+        public Task<IReadOnlyDictionary<string, ArticleEmbedding>> GetEmbeddings(IEnumerable<string> ids, string model, CancellationToken ct = default) => _inner.GetEmbeddings(ids, model, ct);
+        public Task StoreEmbeddings(IEnumerable<ArticleEmbedding> rows, CancellationToken ct = default) => _inner.StoreEmbeddings(rows, ct);
         public Task<ArticleRelevance?> GetRelevance(string id, string symbol, CancellationToken ct = default) => _inner.GetRelevance(id, symbol, ct);
+        public Task<IReadOnlyDictionary<string, ArticleRelevance>> GetRelevances(IEnumerable<string> ids, string symbol, CancellationToken ct = default) => _inner.GetRelevances(ids, symbol, ct);
         public Task StoreRelevances(IEnumerable<ArticleRelevance> rows, CancellationToken ct = default) => _inner.StoreRelevances(rows, ct);
         public Task<IReadOnlyList<ArticleRelevance>> GetUncertain(string s, DateOnly d, CancellationToken ct = default) => _inner.GetUncertain(s, d, ct);
         public Task<bool> SetRelevanceDecision(string id, string symbol, string decision, string source, CancellationToken ct = default) => _inner.SetRelevanceDecision(id, symbol, decision, source, ct);
         public Task<ArticleSentiment?> GetSentiment(string id, string model, CancellationToken ct = default) => _inner.GetSentiment(id, model, ct);
         public Task StoreSentiment(ArticleSentiment row, CancellationToken ct = default) => _inner.StoreSentiment(row, ct);
+        public Task<IReadOnlyDictionary<string, ArticleSentiment>> GetSentiments(IEnumerable<string> ids, string model, CancellationToken ct = default) => _inner.GetSentiments(ids, model, ct);
+        public Task StoreSentiments(IEnumerable<ArticleSentiment> rows, CancellationToken ct = default) => _inner.StoreSentiments(rows, ct);
         // Decorator addition (reason: hype filing summaries persistence).
         public Task<FilingSummaryRecord?> GetFilingSummary(string accession, CancellationToken ct = default) => _inner.GetFilingSummary(accession, ct);
         public Task StoreFilingSummary(FilingSummaryRecord row, CancellationToken ct = default) => _inner.StoreFilingSummary(row, ct);

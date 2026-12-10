@@ -176,40 +176,104 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         await _db.SaveChangesAsync(ct);
     }
 
-    public async Task<ArticleRelevance?> GetRelevance(string articleId, string symbol, CancellationToken ct = default) =>
-        await _db.ArticleRelevances.FirstOrDefaultAsync(
-            x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
-
-    public async Task StoreRelevances(IEnumerable<ArticleRelevance> rows, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, ArticleEmbedding>> GetEmbeddings(
+        IEnumerable<string> articleIds, string model, CancellationToken ct = default)
     {
-        foreach (var row in rows)
+        var ids = DistinctIds(articleIds);
+        if (ids.Count == 0)
+            return new Dictionary<string, ArticleEmbedding>(StringComparer.Ordinal);
+        var rows = await _db.ArticleEmbeddings
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.ArticleId) && x.Model == model)
+            .ToListAsync(ct);
+        return rows.ToDictionary(x => x.ArticleId, StringComparer.Ordinal);
+    }
+
+    public async Task StoreEmbeddings(IEnumerable<ArticleEmbedding> rows, CancellationToken ct = default)
+    {
+        var incoming = rows.Where(r => !string.IsNullOrEmpty(r.ArticleId)).ToList();
+        if (incoming.Count == 0) return;
+        var ids = DistinctIds(incoming.Select(r => r.ArticleId));
+        var existing = await _db.ArticleEmbeddings
+            .Where(x => ids.Contains(x.ArticleId))
+            .ToDictionaryAsync(x => x.ArticleId, StringComparer.Ordinal, ct);
+        foreach (var row in incoming)
         {
-            var existing = await _db.ArticleRelevances.FindAsync(
-                new object[] { row.ArticleId, row.Symbol.ToUpperInvariant() }, ct);
-            if (existing is null)
+            if (existing.TryGetValue(row.ArticleId, out var current))
             {
-                row.Symbol = row.Symbol.ToUpperInvariant();
-                row.ClassifiedAt = DateTime.UtcNow;
-                await _db.ArticleRelevances.AddAsync(row, ct);
+                current.Model = row.Model;
+                current.VectorJson = row.VectorJson;
+                current.CachedAt = row.CachedAt;
             }
             else
             {
-                // Explicit user verdicts are final: neither AI re-judgment
-                // nor RULE fallback may overwrite them.
-                if (existing.DecisionSource == RelevanceSources.User)
-                    continue;
-                existing.Relevant = row.Relevant;
-                existing.Category = row.Category;
-                existing.Confidence = row.Confidence;
-                existing.Reason = row.Reason;
-                existing.Model = row.Model;
-                existing.Decision = row.Decision;
-                existing.DecisionSource = row.DecisionSource;
-                existing.ClassifiedAt = DateTime.UtcNow;
+                await _db.ArticleEmbeddings.AddAsync(row, ct);
+                existing[row.ArticleId] = row;
             }
         }
         await _db.SaveChangesAsync(ct);
     }
+
+    public async Task<ArticleRelevance?> GetRelevance(string articleId, string symbol, CancellationToken ct = default) =>
+        await _db.ArticleRelevances.FirstOrDefaultAsync(
+            x => x.ArticleId == articleId && x.Symbol == symbol.ToUpperInvariant(), ct);
+
+    public async Task<IReadOnlyDictionary<string, ArticleRelevance>> GetRelevances(
+        IEnumerable<string> articleIds, string symbol, CancellationToken ct = default)
+    {
+        var ids = DistinctIds(articleIds);
+        var normalized = symbol.ToUpperInvariant();
+        if (ids.Count == 0)
+            return new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal);
+        var rows = await _db.ArticleRelevances
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.ArticleId) && x.Symbol == normalized)
+            .ToListAsync(ct);
+        return rows.ToDictionary(x => x.ArticleId, StringComparer.Ordinal);
+    }
+
+    public async Task StoreRelevances(IEnumerable<ArticleRelevance> rows, CancellationToken ct = default)
+    {
+        var incoming = rows.ToList();
+        if (incoming.Count == 0) return;
+        // One key-set query per symbol (normally exactly one) instead of a
+        // FindAsync round-trip per row.
+        foreach (var group in incoming.GroupBy(r => r.Symbol.ToUpperInvariant(), StringComparer.Ordinal))
+        {
+            var symbol = group.Key;
+            var ids = DistinctIds(group.Select(r => r.ArticleId));
+            var existing = await _db.ArticleRelevances
+                .Where(x => ids.Contains(x.ArticleId) && x.Symbol == symbol)
+                .ToDictionaryAsync(x => x.ArticleId, StringComparer.Ordinal, ct);
+            foreach (var row in group)
+            {
+                row.Symbol = symbol;
+                if (!existing.TryGetValue(row.ArticleId, out var current))
+                {
+                    row.ClassifiedAt = DateTime.UtcNow;
+                    await _db.ArticleRelevances.AddAsync(row, ct);
+                    existing[row.ArticleId] = row;
+                    continue;
+                }
+                // Explicit user verdicts are final: neither AI re-judgment
+                // nor RULE fallback may overwrite them.
+                if (current.DecisionSource == RelevanceSources.User)
+                    continue;
+                current.Relevant = row.Relevant;
+                current.Category = row.Category;
+                current.Confidence = row.Confidence;
+                current.Reason = row.Reason;
+                current.Model = row.Model;
+                current.Decision = row.Decision;
+                current.DecisionSource = row.DecisionSource;
+                current.ClassifiedAt = DateTime.UtcNow;
+            }
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static List<string> DistinctIds(IEnumerable<string> ids) =>
+        ids.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
 
     public async Task<ArticleSentiment?> GetSentiment(string articleId, string model, CancellationToken ct = default) =>
         await _db.ArticleSentiments
@@ -257,6 +321,49 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
             existing.Score = row.Score;
             existing.Confidence = row.Confidence;
             existing.ScoredAt = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task<IReadOnlyDictionary<string, ArticleSentiment>> GetSentiments(
+        IEnumerable<string> articleIds, string model, CancellationToken ct = default)
+    {
+        var ids = DistinctIds(articleIds);
+        if (ids.Count == 0)
+            return new Dictionary<string, ArticleSentiment>(StringComparer.Ordinal);
+        var rows = await _db.ArticleSentiments
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.ArticleId) && x.Model == model)
+            .ToListAsync(ct);
+        return rows.ToDictionary(x => x.ArticleId, StringComparer.Ordinal);
+    }
+
+    public async Task StoreSentiments(IEnumerable<ArticleSentiment> rows, CancellationToken ct = default)
+    {
+        var incoming = rows.Where(r => !string.IsNullOrEmpty(r.ArticleId)).ToList();
+        if (incoming.Count == 0) return;
+        var ids = DistinctIds(incoming.Select(r => r.ArticleId));
+        var existing = await _db.ArticleSentiments
+            .Where(x => ids.Contains(x.ArticleId))
+            .ToDictionaryAsync(x => (x.ArticleId, x.Model), ct);
+        foreach (var row in incoming)
+        {
+            if (existing.TryGetValue((row.ArticleId, row.Model), out var current))
+            {
+                current.TextHash = row.TextHash;
+                current.Pos = row.Pos;
+                current.Neu = row.Neu;
+                current.Neg = row.Neg;
+                current.Score = row.Score;
+                current.Confidence = row.Confidence;
+                current.ScoredAt = DateTime.UtcNow;
+            }
+            else
+            {
+                row.ScoredAt = DateTime.UtcNow;
+                await _db.ArticleSentiments.AddAsync(row, ct);
+                existing[(row.ArticleId, row.Model)] = row;
+            }
         }
         await _db.SaveChangesAsync(ct);
     }

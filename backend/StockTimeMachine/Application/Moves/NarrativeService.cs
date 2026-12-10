@@ -175,6 +175,17 @@ public class NarrativeService : INarrativeService
         var cached = await _news.GetNewsAsOf(normalized, asOfDate, selected, ct);
         var byId = cached.Where(n => IsFromSource(n, selected))
             .ToDictionary(n => n.Id, StringComparer.Ordinal);
+        // One key-set read for every requested id (was one round-trip each).
+        IReadOnlyDictionary<string, ArticleRelevance> verdicts;
+        try
+        {
+            verdicts = await _aiCache.GetRelevances(wanted, normalized, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Stored verdict read failed; returning untraced metadata");
+            verdicts = new Dictionary<string, ArticleRelevance>(StringComparer.Ordinal);
+        }
         var found = new List<NewsCandidate>();
         foreach (var id in wanted)
         {
@@ -183,15 +194,7 @@ public class NarrativeService : INarrativeService
                 _logger.LogWarning("Thread article {Article} not in {Symbol} cache; skipping (never invented)", id, normalized);
                 continue;
             }
-            ArticleRelevance? relevance = null;
-            try
-            {
-                relevance = await _aiCache.GetRelevance(id, normalized, ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Stored verdict miss for {Article}; returning untraced metadata", id);
-            }
+            verdicts.TryGetValue(id, out var relevance);
             found.Add(new NewsCandidate { Article = article, Relevance = relevance ?? new ArticleRelevance() });
         }
         return found;
@@ -333,18 +336,30 @@ public class NarrativeService : INarrativeService
         var vectors = new float[docs.Count][];
         var missingIdx = new List<int>();
         int done = 0;
+        // One key-set read for the whole document set (was one round-trip each).
+        IReadOnlyDictionary<string, ArticleEmbedding> cached;
+        try
+        {
+            cached = await _aiCache.GetEmbeddings(docs.Select(d => d.Id), model, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Embedding cache read failed; treating the set as uncached");
+            cached = new Dictionary<string, ArticleEmbedding>(StringComparer.Ordinal);
+        }
         for (int i = 0; i < docs.Count; i++)
         {
             float[]? hit = null;
-            try
+            if (cached.TryGetValue(docs[i].Id, out var row))
             {
-                var row = await _aiCache.GetEmbedding(docs[i].Id, model, ct);
-                if (row is not null)
+                try
+                {
                     hit = System.Text.Json.JsonSerializer.Deserialize<float[]>(row.VectorJson);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Embedding cache read miss for {Article}", docs[i].Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Cached embedding unreadable for {Article}; re-embedding", docs[i].Id);
+                }
             }
             if (hit is { Length: > 0 })
             {
@@ -362,22 +377,20 @@ public class NarrativeService : INarrativeService
                 missingIdx.Select(i => $"{docs[i].Title} {docs[i].Description}").ToList(), ct);
             onProgress?.Invoke(docs.Count, docs.Count);
             for (int k = 0; k < missingIdx.Count; k++)
-            {
                 vectors[missingIdx[k]] = fresh[k];
-                try
+            try
+            {
+                await _aiCache.StoreEmbeddings(missingIdx.Select((idx, k) => new ArticleEmbedding
                 {
-                    await _aiCache.StoreEmbedding(new ArticleEmbedding
-                    {
-                        ArticleId = docs[missingIdx[k]].Id,
-                        Model = model,
-                        VectorJson = System.Text.Json.JsonSerializer.Serialize(fresh[k]),
-                        CachedAt = DateTime.UtcNow,
-                    }, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Embedding cache store failed for {Article}", docs[missingIdx[k]].Id);
-                }
+                    ArticleId = docs[idx].Id,
+                    Model = model,
+                    VectorJson = System.Text.Json.JsonSerializer.Serialize(fresh[k]),
+                    CachedAt = DateTime.UtcNow,
+                }), ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Embedding cache store failed for the fresh batch");
             }
             _logger.LogInformation("Embedded {Fresh}/{Total} articles ({Model}); rest served from cache",
                 missingIdx.Count, docs.Count, model);

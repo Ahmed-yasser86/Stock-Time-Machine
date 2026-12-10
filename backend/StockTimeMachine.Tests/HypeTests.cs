@@ -1125,6 +1125,18 @@ public class HypeTests
                         CachedAt = DateTime.UtcNow,
                     }
                     : null);
+        repo.Setup(r => r.GetEmbeddings(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<string> ids, string model, CancellationToken _) =>
+                Task.FromResult<IReadOnlyDictionary<string, ArticleEmbedding>>(
+                    ids.Distinct(StringComparer.Ordinal)
+                        .Where(vectors.ContainsKey)
+                        .ToDictionary(id => id, id => new ArticleEmbedding
+                        {
+                            ArticleId = id,
+                            Model = model,
+                            VectorJson = JsonSerializer.Serialize(vectors[id]),
+                            CachedAt = DateTime.UtcNow,
+                        }, StringComparer.Ordinal)));
         return repo;
     }
 

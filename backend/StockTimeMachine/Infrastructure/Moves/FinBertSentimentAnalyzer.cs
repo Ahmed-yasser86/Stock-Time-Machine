@@ -50,20 +50,22 @@ public class FinBertSentimentAnalyzer : IFinancialSentimentAnalyzer
             .GroupBy(a => a.Id, StringComparer.Ordinal)
             .Select(g => g.First())
             .ToList();
+        // One key-set read for the whole eligible set (was one round-trip each).
+        IReadOnlyDictionary<string, ArticleSentiment> cachedById;
+        try
+        {
+            cachedById = await _aiCache.GetSentiments(eligible.Select(a => a.Id), ModelId, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Sentiment cache read failed; treating the set as uncached");
+            cachedById = new Dictionary<string, ArticleSentiment>(StringComparer.Ordinal);
+        }
         var missing = new List<(NewsArticle Article, string Hash)>();
         foreach (var article in eligible)
         {
             var hash = TextHash(article);
-            ArticleSentiment? cached = null;
-            try
-            {
-                cached = await _aiCache.GetSentiment(article.Id, ModelId, ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Sentiment cache read miss for {Article}", article.Id);
-            }
-            if (cached is not null && cached.TextHash == hash)
+            if (cachedById.TryGetValue(article.Id, out var cached) && cached.TextHash == hash)
             {
                 scored.Add(new ScoredArticle
                 {
@@ -95,29 +97,30 @@ public class FinBertSentimentAnalyzer : IFinancialSentimentAnalyzer
                 _logger.LogWarning("FinBERT batch shape mismatch; keeping cached scores only");
                 break;
             }
+            var rows = new List<ArticleSentiment>(batch.Count);
             for (int k = 0; k < batch.Count; k++)
             {
                 var (article, hash) = batch[k];
                 var r = results[k];
-                var row = new ArticleSentiment
+                rows.Add(new ArticleSentiment
                 {
                     ArticleId = article.Id, Model = ModelId, TextHash = hash,
                     Pos = r.Pos, Neu = r.Neu, Neg = r.Neg,
                     Score = r.Score, Confidence = r.Confidence, ScoredAt = DateTime.UtcNow,
-                };
-                try
-                {
-                    await _aiCache.StoreSentiment(row, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Sentiment store failed for {Article}", article.Id);
-                }
+                });
                 scored.Add(new ScoredArticle
                 {
                     ArticleId = article.Id, Score = r.Score, Confidence = r.Confidence,
                     Model = ModelId, Revision = r.Revision, FromCache = false,
                 });
+            }
+            try
+            {
+                await _aiCache.StoreSentiments(rows, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Sentiment batch store failed ({Count} rows)", rows.Count);
             }
         }
         return scored;
