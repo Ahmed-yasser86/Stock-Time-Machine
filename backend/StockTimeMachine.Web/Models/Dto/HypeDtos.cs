@@ -33,14 +33,35 @@ public sealed record HypeFollowedCaseDto(
     // Same provenance rule as supporters.
     string NewsSource);
 
-// Aggregate realized aftermath across supporting cases: first→last recorded
-// close per case, then median/high/low. Description only — the UI labels it
-// "Observed in past cases — never a forecast".
+// Aggregate aftermath across supporting cases. The fixed +5 trading-day
+// horizon is primary; the variable first→last window is kept as a labeled
+// secondary. Adjustment is explicit (market-model | market-adjusted |
+// unadjusted | unreliable) and every benchmark, n and caveat is stated.
+// Description only — the UI labels it "Observed in past cases — never a forecast".
 public sealed record HypeFollowedSummaryDto(
     int CasesWithReaction,
     decimal? MedianMovePct,
     decimal? ObservedHighPct,
-    decimal? ObservedLowPct);
+    decimal? ObservedLowPct,
+    int HorizonTradingDays = 5,
+    int CasesAtHorizon = 0,
+    decimal? MedianHorizonMovePct = null,
+    decimal? HorizonObservedHighPct = null,
+    decimal? HorizonObservedLowPct = null,
+    int CasesIncompleteHorizon = 0,
+    string AdjustmentStatus = "unadjusted",
+    int CasesMarketAdjusted = 0,
+    int CasesSectorAdjusted = 0,
+    int CasesMarketModel = 0,
+    decimal? MedianMarketAdjustedPct = null,
+    decimal? MedianSectorAdjustedPct = null,
+    decimal? MedianMarketModelArPct = null,
+    string MarketBenchmark = "SPY",
+    IReadOnlyList<string>? SectorBenchmarks = null,
+    double? MedianBeta = null,
+    double? MedianR2 = null,
+    double? MedianBetaStandardError = null,
+    string? AdjustmentNote = null);
 
 // Pattern-score distribution over the registry: each case's best non-self
 // pattern similarity. Decides the PatternThreshold — never hardcoded blind.

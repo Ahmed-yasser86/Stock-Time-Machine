@@ -53,7 +53,16 @@ public class HypeSectorTests
         else
             services.AddScoped(_ => casesPerScope());
         services.AddSingleton(resemblance ?? Mock.Of<IHypeResemblanceService>());
+        services.AddSingleton(EmptyAftermath());
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+    }
+
+    private static IAftermathService EmptyAftermath()
+    {
+        var mock = new Mock<IAftermathService>();
+        mock.Setup(a => a.AnalyzeAsync(It.IsAny<AftermathRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AftermathAnalyzer.Analyze(Array.Empty<AftermathCaseData>()));
+        return mock.Object;
     }
 
     private static HypeController Sut(
@@ -78,6 +87,7 @@ public class HypeSectorTests
             Mock.Of<ICompanyDirectory>(),
             Mock.Of<INewsProviderFactory>(),
             Scopes(moves.Object, narratives.Object, cases.Object, resemblance, casesPerScope),
+            EmptyAftermath(),
             NullLogger<HypeController>.Instance);
     }
 
@@ -208,6 +218,7 @@ public class HypeSectorTests
             Mock.Of<IInvestigationJobStore>(),
             directory.Object, Mock.Of<INewsProviderFactory>(),
             Scopes(moves.Object, narratives.Object, cases.Object),
+            EmptyAftermath(),
             NullLogger<HypeController>.Instance);
 
         var result = await sut.Sector("NVDA", "2026-06-15", "gdelt", CancellationToken.None);

@@ -24,6 +24,7 @@ public class HypeController : ControllerBase
     private readonly ICompanyDirectory _directory;
     private readonly INewsProviderFactory _newsFactory;
     private readonly IServiceScopeFactory _scopes;
+    private readonly IAftermathService _aftermath;
     private readonly ILogger<HypeController> _logger;
     private readonly SignalsServices _defaultServices;
 
@@ -37,6 +38,7 @@ public class HypeController : ControllerBase
         ICompanyDirectory directory,
         INewsProviderFactory newsFactory,
         IServiceScopeFactory scopes,
+        IAftermathService aftermath,
         ILogger<HypeController> logger)
     {
         _moves = moves;
@@ -48,8 +50,9 @@ public class HypeController : ControllerBase
         _directory = directory;
         _newsFactory = newsFactory;
         _scopes = scopes;
+        _aftermath = aftermath;
         _logger = logger;
-        _defaultServices = new SignalsServices(moves, narratives, cases, resemblance);
+        _defaultServices = new SignalsServices(moves, narratives, cases, resemblance, aftermath);
     }
 
     // The scoped collaborators one signals pipeline needs. A sector sweep runs
@@ -59,7 +62,8 @@ public class HypeController : ControllerBase
         IMoveDetectionService Moves,
         INarrativeService Narratives,
         IHypeCaseStore Cases,
-        IHypeResemblanceService Resemblance);
+        IHypeResemblanceService Resemblance,
+        IAftermathService Aftermath);
 
     // Signal detections for every key move in the window: current-case
     // matches plus, per signal, the historical registry cases where the same
@@ -157,7 +161,8 @@ public class HypeController : ControllerBase
                     sp.GetRequiredService<IMoveDetectionService>(),
                     sp.GetRequiredService<INarrativeService>(),
                     sp.GetRequiredService<IHypeCaseStore>(),
-                    sp.GetRequiredService<IHypeResemblanceService>());
+                    sp.GetRequiredService<IHypeResemblanceService>(),
+                    sp.GetRequiredService<IAftermathService>());
                 rows[index] = await BuildSectorRowAsync(
                     services, parsedSymbols[index], parsedDate, newsSource, progress: null, token);
             });
@@ -334,7 +339,8 @@ public class HypeController : ControllerBase
                                 .ToList(),
                             s.Row.NewsSource ?? ""))
                         .ToList();
-                    var followedSummary = MapFollowedSummary(HypeSupport.SummarizeFollowed(supporting));
+                    var aftermath = await BuildAftermathAsync(services, supporting, ct);
+                    var followedSummary = MapFollowedSummary(HypeSupport.SummarizeFollowed(supporting), aftermath);
                     var def = HypeSignalCatalog.ById(match.SignalId);
                     // Resemblance is a recall aid, never a trigger: failures
                     // degrade to no resemblance, never to missing signals.
@@ -482,6 +488,55 @@ public class HypeController : ControllerBase
     // Registry cases where the same signal trigger fired: mining math lives
     // in HypeSupport (Application layer, unit-tested); the endpoint only
     // maps the result to DTOs.
-    private static HypeFollowedSummaryDto MapFollowedSummary(HypeFollowedSummary summary) =>
-        new(summary.CasesWithReaction, summary.MedianMovePct, summary.ObservedHighPct, summary.ObservedLowPct);
+    private static HypeFollowedSummaryDto MapFollowedSummary(
+        HypeFollowedSummary summary, AftermathAnalysis aftermath) =>
+        new(summary.CasesWithReaction, summary.MedianMovePct, summary.ObservedHighPct, summary.ObservedLowPct,
+            aftermath.HorizonTradingDays,
+            aftermath.CasesAtHorizon,
+            aftermath.MedianHorizonMovePct,
+            aftermath.HorizonObservedHighPct,
+            aftermath.HorizonObservedLowPct,
+            aftermath.CasesIncompleteHorizon,
+            aftermath.AdjustmentStatus,
+            aftermath.CasesMarketAdjusted,
+            aftermath.CasesSectorAdjusted,
+            aftermath.CasesMarketModel,
+            aftermath.MedianMarketAdjustedPct,
+            aftermath.MedianSectorAdjustedPct,
+            aftermath.MedianMarketModelArPct,
+            aftermath.MarketBenchmarkSymbol,
+            aftermath.SectorBenchmarkSymbols,
+            aftermath.MedianBeta,
+            aftermath.MedianR2,
+            aftermath.MedianBetaStandardError,
+            aftermath.Limitation);
+
+    // Fixed-horizon, benchmark-adjusted aftermath for one signal's supporters.
+    // The sector ETF resolves per supporting company; a failure keeps the raw
+    // variable-window figure rather than failing the whole signals request.
+    private async Task<AftermathAnalysis> BuildAftermathAsync(
+        SignalsServices services,
+        List<(HypeCase Row, HypeCaseDetail Detail)> supporting,
+        CancellationToken ct)
+    {
+        var inputs = supporting.Select(s =>
+        {
+            _directory.TryGet(s.Row.CompanySymbol, out var info);
+            return new AftermathCaseInput(
+                s.Row.Id, s.Row.CompanySymbol, s.Row.PeakDate, info?.Sector ?? "", s.Detail.Reaction);
+        }).ToList();
+        try
+        {
+            return await services.Aftermath.AnalyzeAsync(new AftermathRequest(inputs), ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Aftermath adjustment failed; keeping the raw variable-window figure");
+            return AftermathAnalyzer.Analyze(Array.Empty<AftermathCaseData>());
+        }
+    }
 }

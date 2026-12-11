@@ -153,6 +153,14 @@ builder.Services.AddScoped<IAlphaVantageProvider>(sp =>
         sp.GetRequiredService<TwelveDataProvider>(), alpha,
         sp.GetRequiredService<ILogger<FallbackPriceProvider>>());
 });
+// Neutral price port for benchmark fetches: same configured chain, one
+// scoped instance per request.
+builder.Services.AddScoped<IPriceProvider>(sp => sp.GetRequiredService<IAlphaVantageProvider>());
+// Benchmark closes are cached in BenchmarkPrices; the aftermath figure reads
+// them through the fetch-or-cache service and the pure analyzer.
+builder.Services.AddScoped<IBenchmarkPriceStore, BenchmarkPriceStore>();
+builder.Services.AddScoped<IBenchmarkPriceService, BenchmarkPriceService>();
+builder.Services.AddScoped<IAftermathService, AftermathService>();
 // GDELT can hang: bound the wait so one slow source can never stall an
 // investigation past the 504 handling.
 builder.Services.AddHttpClient(nameof(GdeltNewsProvider), client =>
