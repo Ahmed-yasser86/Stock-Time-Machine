@@ -3,8 +3,10 @@ using System.Text.Json;
 
 namespace StockTimeMachine.Evaluation;
 
-// Research runner for the narrative-pooling study. Isolated from the API:
-// nothing here is referenced by a production project. Usage:
+// Research runner for the narrative-pooling study. This project consumes one
+// production primitive read-only (EmbeddingClustering for real-corpus thread
+// construction); no production project references it, and it is never on the
+// request path. Usage:
 //   dotnet run --project backend/StockTimeMachine.Evaluation -- [corpusDir] [outJson]
 // corpusDir defaults to %TEMP%/opencode when it exists, outJson to
 // %TEMP%/pooling-evaluation.json. Flags: --permutations=N --bootstrap=N --seed=N
@@ -104,8 +106,8 @@ public static class Program
                 Console.WriteLine($"  {row.Mechanism,-24} {row.Analysis,-30} median {row.Value:F3}  p95 {row.Low:F3}");
             foreach (var row in report.RealData.Where(r => r.Analysis == "subsample-spearman").OrderByDescending(r => r.Value))
                 Console.WriteLine($"  {row.Mechanism,-24} subsample rho {row.Value:F3}");
-            foreach (var row in report.RealData.Where(r => r.Analysis.StartsWith("null-", StringComparison.Ordinal)).OrderBy(r => r.Analysis).ThenBy(r => r.Mechanism, StringComparer.Ordinal))
-                Console.WriteLine($"  {row.Mechanism,-24} {row.Analysis,-30} {row.Value:F3}");
+            foreach (var row in report.RealData.Where(r => r.Analysis.Contains("-null-", StringComparison.Ordinal)).OrderBy(r => r.Analysis).ThenBy(r => r.Mechanism, StringComparer.Ordinal))
+                Console.WriteLine($"  {row.Mechanism,-24} {row.Analysis,-38} {row.Value:F3}");
         }
     }
 

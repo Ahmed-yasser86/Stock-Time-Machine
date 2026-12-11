@@ -53,8 +53,10 @@ public static class PoolingStudy
 
         notes.Add("Synthetic oracle: shared mass = sum over prototypes of min(normalized mass); positive label at >= 0.05.");
         notes.Add("Mean-pool and MMD do not decompose into shared/specific mass; their Shared/Specific are null.");
-        notes.Add("Permutation null pools both companies' clusters and repartitions them, preserving sizes and weights.");
-        notes.Add("Calibrated similarity is 1 - empirical permutation p-value: a tail probability, not a posterior probability.");
+        notes.Add("Synthetic null: a random orthogonal transform (coordinate-pair rotations) of the counterpart company, preserving its cluster count, sizes and internal geometry.");
+        notes.Add("Real-corpus null: count-matched decoy companies (rotation rows are reported separately because rotation is invalid on the real manifold).");
+        notes.Add("BH uses the fitted-normal tail from median/MAD z; the empirical p floor 1/(B+1) cannot survive BH over 120 tests. Empirical p is still reported and drives the FPR.");
+        notes.Add("Calibrated similarity is 1 - p: a frequentist tail probability, not a posterior probability.");
         return new StudyReport(
             options.Permutations, options.BootstrapResamples, options.Seed,
             accuracy, calibration, invariance, stability, cost, sensitivity, rankStability, edges, ranks, realCorpus, real, notes);

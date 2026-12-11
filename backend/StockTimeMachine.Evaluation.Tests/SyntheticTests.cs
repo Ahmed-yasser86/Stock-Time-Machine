@@ -50,6 +50,19 @@ public class SyntheticTests
     }
 
     [Fact]
+    public void InsufficientDataScenario_ExistsAndHasOneClusterPerCompany()
+    {
+        var spec = SyntheticCorpusGenerator.Scenarios.SingleOrDefault(s => s.Name == "insufficient-data");
+        Assert.NotNull(spec);
+        var corpus = SyntheticCorpusGenerator.Generate(spec!);
+        Assert.All(corpus.Companies, company => Assert.Single(company.Set.Clusters));
+        Assert.All(corpus.Companies, company => Assert.Single(company.PrototypeMass));
+        for (int i = 0; i < corpus.Companies.Count; i++)
+            for (int j = i + 1; j < corpus.Companies.Count; j++)
+                Assert.InRange(SyntheticCorpus.SharedMass(corpus.Companies[i], corpus.Companies[j]), 0, 1);
+    }
+
+    [Fact]
     public void PositiveLabel_IsTheThresholdedSharedMass()
     {
         var corpus = SyntheticCorpusGenerator.Generate(new SyntheticSpec("labels", Companies: 6, Seed: 5));

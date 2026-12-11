@@ -140,10 +140,38 @@ public static class RealDataStudy
             var analytic = results.Select(r => r.AnalyticPValue).ToList();
             var zScores = results.Select(r => r.ZScore).ToList();
             var (ksDistance, ksPValue) = EvaluationMetrics.KsUniform(analytic);
-            rows.Add(new RealRow(mechanisms[mi].Name, "null-median-z" + suffix, results.Count, Stats.Median(zScores), 0, 0));
-            rows.Add(new RealRow(mechanisms[mi].Name, "null-ks-distance" + suffix, results.Count, ksDistance, ksPValue, 0));
-            rows.Add(new RealRow(mechanisms[mi].Name, "null-fpr-at-5pct" + suffix, results.Count,
+            rows.Add(new RealRow(mechanisms[mi].Name, "decoy-null-median-z" + suffix, results.Count, Stats.Median(zScores), 0, 0));
+            rows.Add(new RealRow(mechanisms[mi].Name, "decoy-null-ks-distance" + suffix, results.Count, ksDistance, ksPValue, 0));
+            rows.Add(new RealRow(mechanisms[mi].Name, "decoy-null-fpr-at-5pct" + suffix, results.Count,
                 EvaluationMetrics.FalsePositiveRate(pValues, 0.05), 0, 0));
+        }
+
+        // Rotation null, kept as a reproducible negative result: on real
+        // embeddings it is anti-conservative because rotating one company
+        // destroys the manifold structure the two companies share. The numbers
+        // are produced here rather than quoted from an ad-hoc run.
+        var rotationPerMechanism = mechanisms.Select(_ => new List<CalibrationResult>()).ToList();
+        for (int k = 0; k < calibrationPairs.Count; k++)
+        {
+            var rotations = NullCalibration.Rotations(
+                calibrationPairs[k].B, options.Permutations, options.Seed + (ulong)(600_000 + k));
+            for (int mi = 0; mi < mechanisms.Count; mi++)
+            {
+                var observed = mechanisms[mi].Compare(calibrationPairs[k].A, calibrationPairs[k].B, WeightScheme.Articles).Overall;
+                var nullScores = rotations
+                    .Select(rotated => mechanisms[mi].Compare(calibrationPairs[k].A, rotated, WeightScheme.Articles).Overall)
+                    .ToList();
+                rotationPerMechanism[mi].Add(NullCalibration.FromScores(observed, nullScores));
+            }
+        }
+        for (int mi = 0; mi < mechanisms.Count; mi++)
+        {
+            var results = rotationPerMechanism[mi];
+            var analytic = results.Select(r => r.AnalyticPValue).ToList();
+            var zScores = results.Select(r => r.ZScore).ToList();
+            var (ksDistance, ksPValue) = EvaluationMetrics.KsUniform(analytic);
+            rows.Add(new RealRow(mechanisms[mi].Name, "rotation-null-median-z" + suffix, results.Count, Stats.Median(zScores), 0, 0));
+            rows.Add(new RealRow(mechanisms[mi].Name, "rotation-null-ks-distance" + suffix, results.Count, ksDistance, ksPValue, 0));
         }
         progress?.Invoke($"real diagnostics{suffix}: {rows.Count} rows");
         return rows;

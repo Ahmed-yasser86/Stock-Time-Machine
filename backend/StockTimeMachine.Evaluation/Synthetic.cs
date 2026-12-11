@@ -67,6 +67,11 @@ public static class SyntheticCorpusGenerator
         new SyntheticSpec("tiny-noisy-clusters", MinClustersPerTheme: 1, MaxClustersPerTheme: 1, NoiseSpread: 0.4, Seed: 20261219),
         new SyntheticSpec("no-overlap", SharedPrototypeProbability: 0.0, Seed: 20261220),
         new SyntheticSpec("broad-vs-distinct", BroadTheme: true, Seed: 20261221),
+        // Deliberately starved: one theme, one cluster, one member per company,
+        // high noise. The oracle must stay defined when there is almost nothing.
+        new SyntheticSpec("insufficient-data", MinThemes: 1, MaxThemes: 1,
+            MinClustersPerTheme: 1, MaxClustersPerTheme: 1, NoiseSpread: 0.4,
+            VolumeSpread: 0.1, SharedPrototypeProbability: 0.4, Seed: 20261222),
     };
 
     public static SyntheticCorpus Generate(SyntheticSpec spec)
