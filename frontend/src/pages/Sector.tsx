@@ -221,7 +221,10 @@ export default function Sector() {
         <div className="space-y-6">
           <CutoffRule date={query.data.asOfDate} label="Shared cutoff — every row below ends here" />
           <p className="text-xs text-fg-dim">
-            {query.data.rows.length} symbol(s) swept independently. News via {query.data.newsSource}.
+            {query.data.rows.length} symbol(s) requested under one shared cutoff ·{' '}
+            {query.data.rows.filter((r) => !r.error).length} evaluated ·{' '}
+            {query.data.rows.filter((r) => r.error).length} failed (each row isolated).
+            News via {query.data.newsSource}.
           </p>
           {query.data.rows.map((row) => (
             <section key={row.symbol} aria-label={`Sector row ${row.symbol}`} className="space-y-3">
@@ -253,6 +256,11 @@ export default function Sector() {
                   )}
                 </CardHeader>
               </Card>
+              {!row.error && row.peaks.length === 0 && (
+                <p className="text-sm text-fg-muted">
+                  No key moves in this window for {row.symbol} — nothing to match signals against.
+                </p>
+              )}
               {!row.error &&
                 row.peaks.map((peak) => (
                   <div key={peak.peakDate} className="space-y-3 border-l-2 border-border pl-4">
