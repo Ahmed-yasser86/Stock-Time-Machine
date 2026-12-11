@@ -237,11 +237,15 @@ builder.Services.AddSingleton<ISocialSignalProvider>(sp => sp.GetRequiredService
 // Quarantined by design: every failure degrades to deterministic TF-IDF,
 // and keys stay server-side (Gemini:ApiKey, Jina:ApiKey).
 builder.Services.AddHttpClient(nameof(GeminiClient));
+// Briefs are cached by (model, prompt version, prompt) for an hour, bounded:
+// identical requests never re-spend Gemini tokens.
 builder.Services.AddSingleton<IGeminiClient>(sp =>
-    new GeminiClient(
-        sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(GeminiClient)),
-        sp.GetRequiredService<ILogger<GeminiClient>>(),
-        sp.GetRequiredService<IConfiguration>()));
+    new CachingGeminiClient(
+        new GeminiClient(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(GeminiClient)),
+            sp.GetRequiredService<ILogger<GeminiClient>>(),
+            sp.GetRequiredService<IConfiguration>()),
+        sp.GetRequiredService<ILogger<CachingGeminiClient>>()));
 builder.Services.AddHttpClient(nameof(JinaReaderClient));
 builder.Services.AddSingleton<IArticleContentClient>(sp =>
     new JinaReaderClient(
