@@ -123,6 +123,9 @@ public class HypeResemblanceService : IHypeResemblanceService
                 byId[hit.CaseId] = hit with
                 {
                     Similarity = ReportSimilarity(Math.Max(hit.Similarity, hybrid.Similarity)),
+                    // Strong is a single-vector agreement between the two
+                    // queries, not a set-to-set match: keep the pair score.
+                    BestMatch = ReportSimilarity(Math.Max(hit.Similarity, hybrid.Similarity)),
                     Kind = HypeResemblanceKinds.Strong,
                 };
         }
@@ -135,18 +138,15 @@ public class HypeResemblanceService : IHypeResemblanceService
         {
             if (byId.ContainsKey(hit.CaseId))
                 continue;
-            // Hybrid hits carry no set-to-set score; keep their pair cosine
-            // as the ordering value instead of sinking them to zero.
             byId[hit.CaseId] = hit.Kind == HypeResemblanceKinds.Pattern
-                ? hit with
-                {
-                    Kind = HypeResemblanceKinds.Narrative,
-                    BestMatch = hit.BestMatch > 0 ? hit.BestMatch : hit.Similarity,
-                }
+                ? hit with { Kind = HypeResemblanceKinds.Narrative }
                 : hit;
         }
-        // Strong → structural-only → hybrid/narrative, each group by
-        // similarity; pattern still leads overall via the structural cap.
+        // Strong → structural-only → hybrid/narrative. Strong and
+        // structural-only stay ordered by pair similarity; the narrative group
+        // is ordered by best match (which equals the pair similarity on the
+        // single-vector paths). Pattern still leads overall via the structural
+        // cap.
         var merged = strong
             .Concat(structuralOnly.OrderByDescending(h => h.Similarity).Take(PatternLeadSlots))
             .Concat(byId.Values.Where(h => h.Kind == HypeResemblanceKinds.Narrative)
@@ -208,6 +208,9 @@ public class HypeResemblanceService : IHypeResemblanceService
                         Symbol = hit.Symbol,
                         PeakDate = hit.PeakDate,
                         Similarity = ReportSimilarity(sim),
+                        // One vector per side on this path: the best
+                        // available set score is the pair cosine itself.
+                        BestMatch = ReportSimilarity(sim),
                         Kind = HypeResemblanceKinds.Pattern,
                     });
             }
@@ -297,6 +300,9 @@ public class HypeResemblanceService : IHypeResemblanceService
                         Symbol = hit.Symbol,
                         PeakDate = hit.PeakDate,
                         Similarity = ReportSimilarity(sim),
+                        // One vector per side on this path: the best
+                        // available set score is the pair cosine itself.
+                        BestMatch = ReportSimilarity(sim),
                         Kind = HypeResemblanceKinds.Pattern,
                     });
             }

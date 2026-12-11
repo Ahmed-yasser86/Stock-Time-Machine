@@ -1572,6 +1572,21 @@ public class HypeTests
         Assert.Equal("NVDA:2026-05-01", found[0].CaseId);
         Assert.Contains(found, f => f.CaseId == "NVDA:2026-05-02" && f.Kind == HypeResemblanceKinds.Pattern);
         Assert.Contains(found, f => f.CaseId == "MSFT:2026-05-01" && f.Kind == HypeResemblanceKinds.Narrative);
+        // Every kind must carry a best match: a hit with a non-zero
+        // similarity can never render "best match 0.000" beside it.
+        Assert.All(found, f => Assert.True(
+            f.BestMatch > 0, $"{f.Kind} {f.CaseId}: similarity {f.Similarity}, best match {f.BestMatch}"));
+        // On the single-vector paths the best match is the pair cosine.
+        foreach (var kind in new[]
+                 {
+                     HypeResemblanceKinds.Strong,
+                     HypeResemblanceKinds.Pattern,
+                     HypeResemblanceKinds.Narrative,
+                 })
+        {
+            var hit = found.Single(f => f.Kind == kind);
+            Assert.Equal(hit.Similarity, hit.BestMatch, 3);
+        }
     }
 
     [Fact]
