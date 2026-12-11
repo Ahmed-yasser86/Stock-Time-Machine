@@ -222,6 +222,7 @@ function PairCard({
       </p>
       <p className="mt-1 text-xs text-fg-dim">
         thread cohesion {fmtCoh(p.cohesionA)} · {fmtCoh(p.cohesionB)} · cross-thread mean {p.meanSimilarity.toFixed(3)}
+        {p.bestMatch !== undefined && ` · best match ${p.bestMatch.toFixed(3)}`}
         {p.sharedTerms.length > 0 ? ` · shared terms: ${p.sharedTerms.join(', ')}` : ' · no shared label terms'}
       </p>
       <p className="mt-1 text-xs text-fg-dim">
