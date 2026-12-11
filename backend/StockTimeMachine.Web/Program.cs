@@ -217,6 +217,12 @@ builder.Services.AddSingleton<IInvestigationJobRunner, InvestigationJobRunner>()
 builder.Services.AddHostedService<InvestigationJobMaintenanceService>();
 builder.Services.AddScoped<ICopilotService, CopilotService>();
 
+// Admission control for long-lived SSE responses (configurable, never a
+// product default): bounded open streams plus a short bounded queue.
+var sseCapacity = int.TryParse(builder.Configuration["Sse:MaxConnections"], out var sseMax) && sseMax > 0
+    ? sseMax : 64;
+builder.Services.AddSingleton(new StockTimeMachine.Web.Hosting.SseConnectionGate(sseCapacity));
+
 // Retail-discussion surface (Arctic Shift: keyless community Reddit archive).
 // Best-effort per move; failures degrade to honest per-layer empty states.
 builder.Services.AddHttpClient(nameof(ArcticShiftProvider), client =>
@@ -348,6 +354,9 @@ app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+// Streaming admission control runs after authorization so only admitted
+// callers can occupy an SSE slot.
+app.UseMiddleware<SseConnectionLimitMiddleware>();
 
 app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
     .AllowAnonymous();
