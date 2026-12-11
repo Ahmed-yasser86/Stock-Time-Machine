@@ -67,6 +67,13 @@ public sealed record ArmMetrics(
     RelationCounts Amplification,
     RelationCounts Independent,
     double MeanDocuments,
+    int EarliestObservedScored,
+    int EarliestObservedCorrect,
+    double EarliestObservedAccuracy,
+    double MacroOriginF1,
+    double MacroRepublicationF1,
+    double MacroAmplificationF1,
+    double MacroIndependentF1,
     string Notes);
 
 public static class Evaluator
@@ -85,11 +92,45 @@ public static class Evaluator
 
         var meanDocuments = arm.Stories.Count == 0 ? 0 : arm.Stories.Average(e => e.Documents.Count);
 
+        var earliestScored = arm.Stories.Count;
+        var earliestCorrect = arm.Stories.Count(EarliestObservedCorrect);
+
         return new ArmMetrics(
             arm.ArmId, arm.R, arm.Q, arm.M, arm.Oracle,
             all, knowable, unknowable,
             republication, amplification, independent, meanDocuments,
+            earliestScored,
+            earliestCorrect,
+            earliestScored == 0 ? double.NaN : earliestCorrect / (double)earliestScored,
+            MacroF1(arm.Stories.Where(e => e.Knowable), OriginCounts),
+            MacroF1(arm.Stories, RepublicationCounts),
+            MacroF1(arm.Stories, AmplificationCounts),
+            MacroF1(arm.Stories.Where(e => e.Knowable && e.Documents.Count >= 2), IndependentCounts),
             Describe(arm));
+    }
+
+    // EARLIEST_OBSERVED is its own target: the earliest document of the
+    // retrieved set by fetch time. It is never treated as origin.
+    public static bool EarliestObservedCorrect(StoryEvaluation evaluation)
+    {
+        var expected = evaluation.Documents
+            .OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal)
+            .FirstOrDefault()?.Id;
+        return string.Equals(evaluation.Prediction.EarliestObservedDocumentId, expected, StringComparison.Ordinal);
+    }
+
+    // Macro-F1 averages per-story F1 over stories where the relation has any
+    // ground-truth positive or any predicted claim. Stories with neither carry
+    // no information and would otherwise inflate the average with F1 = 1.
+    private static double MacroF1(
+        IEnumerable<StoryEvaluation> stories, Func<StoryEvaluation, RelationCounts> counts)
+    {
+        var values = stories
+            .Select(counts)
+            .Where(c => c.TruePositives + c.FalsePositives + c.FalseNegatives > 0)
+            .Select(c => c.F1)
+            .ToList();
+        return values.Count == 0 ? double.NaN : values.Average();
     }
 
     private static string Describe(ArmResult arm) => arm.M switch

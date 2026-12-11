@@ -37,12 +37,14 @@ public sealed class AttributionRunner
 {
     private readonly RuleAttributor _rules = new();
 
-    public ArmResult RunDeterministic(ArmDefinition arm, IReadOnlyList<StoryFixture> corpus)
+    public ArmResult RunDeterministic(
+        ArmDefinition arm, IReadOnlyList<StoryFixture> corpus, RuleAttributor? rules = null)
     {
+        var attributor = rules ?? _rules;
         var stories = corpus.Select(story =>
         {
             var documents = arm.Oracle ? Retrieval.Oracle(story) : Retrieval.Select(story, arm.Q);
-            var prediction = _rules.Attribute(story, documents, arm.R);
+            var prediction = attributor.Attribute(story, documents, arm.R);
             return new StoryEvaluation(story, documents, prediction);
         }).ToList();
         return new ArmResult(arm.Id, arm.R, arm.Q, arm.M, arm.Oracle, stories);

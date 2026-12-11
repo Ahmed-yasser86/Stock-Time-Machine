@@ -194,6 +194,52 @@ public class AttributionStudyTests
         Assert.Equal(2, r3.IndependentGroups.Count);
     }
 
+    [Fact]
+    public void RuleAttributor_DoesNotReadFetchTimeBelowR3()
+    {
+        var attributor = new RuleAttributor();
+        foreach (var storyId in new[] { "attr-01-wire-chain", "attr-09-aapl-two-stories", "attr-18-aapl-crawl-lag" })
+        {
+            var story = Story(storyId);
+            var documents = Retrieval.Select(story, RetrievalLevel.Q1FullCandidateSet);
+            var shuffled = ShuffleFetchTimes(documents);
+            foreach (var level in new[]
+                     {
+                         RepresentationLevel.R0CurrentPackage,
+                         RepresentationLevel.R1DescriptionsUrlsDomains,
+                         RepresentationLevel.R2AuthorCanonicalWire,
+                     })
+            {
+                var original = attributor.Attribute(story, documents, level);
+                var perturbed = attributor.Attribute(story, shuffled, level);
+
+                Assert.Equal(original.Origin.DocumentIds, perturbed.Origin.DocumentIds);
+                Assert.Equal(original.Origin.Abstained, perturbed.Origin.Abstained);
+                Assert.Equal(
+                    original.Republications.Select(r => (r.FromDocumentId, r.ToDocumentId)),
+                    perturbed.Republications.Select(r => (r.FromDocumentId, r.ToDocumentId)));
+                Assert.Equal(
+                    original.Amplifications.Select(a => a.DocumentId),
+                    perturbed.Amplifications.Select(a => a.DocumentId));
+                Assert.Equal(
+                    original.IndependentGroups.Select(g => string.Join(",", g)),
+                    perturbed.IndependentGroups.Select(g => string.Join(",", g)));
+            }
+        }
+    }
+
+    // Reassigns the fetch instants across documents. EARLIEST_OBSERVED is
+    // allowed to change; every other target must not, because fetch time is
+    // hidden below R3.
+    private static IReadOnlyList<StudyDocument> ShuffleFetchTimes(IReadOnlyList<StudyDocument> documents)
+    {
+        var times = documents.Select(d => d.FetchedAt).OrderByDescending(t => t).ToList();
+        return documents
+            .OrderBy(d => d.Id, StringComparer.Ordinal)
+            .Select((d, i) => d with { FetchedAt = times[i] })
+            .ToList();
+    }
+
     // ------------------------------------------------------------ metrics
 
     [Fact]
@@ -288,6 +334,68 @@ public class AttributionStudyTests
         Assert.Equal(0, merged.TruePositives);
         Assert.Equal(1, merged.FalseNegatives);
     }
+
+    [Fact]
+    public void Evaluator_ScoresEarliestObservedAsItsOwnTarget()
+    {
+        var story = Story("attr-18-aapl-crawl-lag");
+        var documents = Retrieval.Select(story, RetrievalLevel.Q1FullCandidateSet);
+        var earliest = documents.OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal).First().Id;
+
+        Assert.True(Evaluator.EarliestObservedCorrect(
+            new StoryEvaluation(story, documents, Prediction(story, new[] { "d1" }, earliest))));
+        Assert.False(Evaluator.EarliestObservedCorrect(
+            new StoryEvaluation(story, documents, Prediction(story, new[] { "d1" }, "d1"))));
+        Assert.NotEqual("d1", earliest);
+    }
+
+    [Fact]
+    public void Evaluator_ReportsMacroF1AlongsideMicroF1()
+    {
+        var a = Story("attr-01-wire-chain");
+        var b = Story("attr-09-aapl-two-stories");
+        var docsA = Retrieval.Select(a, RetrievalLevel.Q1FullCandidateSet);
+        var docsB = Retrieval.Select(b, RetrievalLevel.Q1FullCandidateSet);
+
+        var arm = new ArmResult(
+            "macro-test",
+            RepresentationLevel.R3FullVersionChain,
+            RetrievalLevel.Q1FullCandidateSet,
+            ReasoningMode.Deterministic,
+            false,
+            new[]
+            {
+                // Origin correct: per-story F1 = 1.
+                new StoryEvaluation(a, docsA, Prediction(a, new[] { "d1" })),
+                // Two wrong origin documents: per-story F1 = 0.
+                new StoryEvaluation(b, docsB, Prediction(b, new[] { "d2", "d3" })),
+            });
+
+        var metrics = arm.Compute();
+        Assert.Equal(0.5, metrics.MacroOriginF1, 9);
+        // Micro is pulled down differently: tp=1, fp=2, fn=1 -> F1 = 0.4.
+        Assert.Equal(0.4, metrics.Knowable.F1, 9);
+    }
+
+    private static AttributionPrediction Prediction(
+        StoryFixture story,
+        IReadOnlyList<string> originDocuments,
+        string? earliestObserved = null,
+        IReadOnlyList<IReadOnlyList<string>>? groups = null,
+        bool abstained = false,
+        double confidence = 0.8) =>
+        new(
+            story.Id,
+            abstained || originDocuments.Count == 0
+                ? OriginClaim.Abstain("test abstain", confidence)
+                : new OriginClaim(originDocuments, confidence, false, null),
+            earliestObserved,
+            Array.Empty<RepublicationClaim>(),
+            Array.Empty<AmplificationClaim>(),
+            groups ?? NoGroups,
+            abstained,
+            Array.Empty<string>(),
+            null);
 
     // ------------------------------------------------------------ model schema
 
@@ -417,6 +525,26 @@ public class AttributionStudyTests
 
         Assert.True(File.Exists(csproj), csproj);
         Assert.DoesNotContain("StockTimeMachine.Web", File.ReadAllText(csproj), StringComparison.Ordinal);
+    }
+
+    // The property that matters is production -> study, not only study -> Web.
+    [Fact]
+    public void ProductionProjects_DoNotReferenceTheAttributionStudy()
+    {
+        var root = RepoRoot();
+        foreach (var file in new[]
+                 {
+                     Path.Combine(root, "backend", "StockTimeMachine.Web", "StockTimeMachine.Web.csproj"),
+                     Path.Combine(root, "backend", "StockTimeMachine", "StockTimeMachine.csproj"),
+                 })
+        {
+            Assert.True(File.Exists(file), file);
+            Assert.DoesNotContain("AttributionStudy", File.ReadAllText(file), StringComparison.Ordinal);
+        }
+
+        var coreReferences = typeof(HistoricalSnapshot).Assembly
+            .GetReferencedAssemblies().Select(a => a.Name ?? "");
+        Assert.DoesNotContain("AttributionStudy", string.Join(",", coreReferences), StringComparison.Ordinal);
     }
 
     [Fact]

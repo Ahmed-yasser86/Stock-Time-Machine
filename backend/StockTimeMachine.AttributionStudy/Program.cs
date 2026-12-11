@@ -90,6 +90,15 @@ public static class Program
         foreach (var arm in Arms.Deterministic())
             results.Add(runner.RunDeterministic(arm, corpus));
 
+        // Exploratory sensitivity, not a pre-registered arm: at R0/R1 the only
+        // tie-break among same-day versions is an arbitrary document-id order.
+        // Reversing it shows how much of the R0 result that convention drives.
+        results.Add(runner.RunDeterministic(
+            new ArmDefinition("sens-R0-Q1-reverse-id", RepresentationLevel.R0CurrentPackage,
+                RetrievalLevel.Q1FullCandidateSet, ReasoningMode.Deterministic),
+            corpus,
+            new RuleAttributor(new RuleOptions(ReverseIdTieBreak: true))));
+
         var pilot = new List<ModelPilotOutcome>();
         var modelLive = false;
         string? modelId = null;

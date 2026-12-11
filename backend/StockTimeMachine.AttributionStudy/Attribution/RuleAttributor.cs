@@ -1,11 +1,14 @@
 namespace StockTimeMachine.AttributionStudy;
 
+public sealed record RuleOptions(bool ReverseIdTieBreak = false);
+
 // Deterministic baseline. It is a proxy for what a representation *supports*,
-// not a model of a model: each rule may only read fields the representation
-// exposes (VisibleFields), and the direction of a republication is decided from
-// whatever timestamp or lineage evidence that level makes available. At R0/R1 a
-// crawl-lag reversal therefore produces a wrong origin by construction; at R2
-// the publisher timestamp and canonical link can correct it.
+// not a model of a model: every rule reads only fields the representation
+// exposes (VisibleFields). In particular, sub-day fetch time is hidden below R3,
+// so ordering falls back to the printed day-level date and then a deterministic
+// document-id tie-break -- never to FetchedAt. EARLIEST_OBSERVED is the one
+// exception: it is the target defined by fetch order, reported separately and
+// never used as origin evidence.
 public sealed class RuleAttributor
 {
     private static readonly string[] SocialDomains =
@@ -14,14 +17,22 @@ public sealed class RuleAttributor
         "news.google.com", "threads.net", "bsky.app",
     };
 
+    private readonly RuleOptions _options;
+
+    public RuleAttributor(RuleOptions? options = null) => _options = options ?? new RuleOptions();
+
     public AttributionPrediction Attribute(
         StoryFixture story, IReadOnlyList<StudyDocument> documents, RepresentationLevel level)
     {
         var fields = VisibleFields.For(level);
-        var docs = documents
+        var order = Comparer<StudyDocument>.Create((a, b) => CompareOrderEvidence(a, b, fields));
+
+        // Bookkeeping target, by definition fetch order. Never consulted below.
+        var earliestObserved = documents
             .OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal)
-            .ToList();
-        var earliestObserved = docs.Count == 0 ? null : docs[0].Id;
+            .FirstOrDefault()?.Id;
+
+        var docs = documents.OrderBy(d => d, order).ToList();
 
         if (docs.Count == 0)
         {
@@ -31,7 +42,6 @@ public sealed class RuleAttributor
                 Array.Empty<IReadOnlyList<string>>(), false, Array.Empty<string>(), null);
         }
 
-        var index = docs.Select((d, i) => (d.Id, i)).ToDictionary(x => x.Id, x => x.i, StringComparer.Ordinal);
         var uf = new UnionFind(docs.Count);
 
         // Identity: same canonical URL (R1+) or same normalized title (R0).
@@ -63,8 +73,8 @@ public sealed class RuleAttributor
 
         var components = Enumerable.Range(0, docs.Count)
             .GroupBy(uf.Find)
-            .Select(g => g.Select(i => docs[i]).OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal).ToList())
-            .OrderBy(g => g.Min(d => d.FetchedAt))
+            .Select(g => g.Select(i => docs[i]).OrderBy(d => d, order).ToList())
+            .OrderBy(g => g[0], order)
             .ToList();
 
         var query = docs.FirstOrDefault(d => string.Equals(d.Id, story.QueryDocumentId, StringComparison.Ordinal));
@@ -72,7 +82,7 @@ public sealed class RuleAttributor
             ? components.First(c => c.Any(d => d.Id == query.Id))
             : components.OrderByDescending(c => c.Max(d => QueryOverlap(d, story))).First();
 
-        var (origin, basis) = ChooseOrigin(queryComponent, fields);
+        var (origin, basis) = ChooseOrigin(queryComponent, fields, order);
 
         var amplifications = docs
             .Where(d => IsAmplification(d, fields))
@@ -150,7 +160,7 @@ public sealed class RuleAttributor
     }
 
     // Returns positions relative to the pair (a, b): 0 means a, 1 means b.
-    private static (int From, int To, double Confidence) Direction(
+    private (int From, int To, double Confidence) Direction(
         StudyDocument a, StudyDocument b, VisibleFields fields, (double Score, string Kind) evidence)
     {
         if (evidence.Kind == "canonical")
@@ -161,16 +171,17 @@ public sealed class RuleAttributor
             return (0, 1, evidence.Score);
         }
 
-        if (fields.FullTimestamp && a.PublishedAt is not null && b.PublishedAt is not null && a.PublishedAt != b.PublishedAt)
-            return a.PublishedAt < b.PublishedAt ? (0, 1, evidence.Score) : (1, 0, evidence.Score);
-
-        return a.FetchedAt <= b.FetchedAt ? (0, 1, evidence.Score) : (1, 0, evidence.Score);
+        return CompareOrderEvidence(a, b, fields) <= 0
+            ? (0, 1, evidence.Score)
+            : (1, 0, evidence.Score);
     }
 
     private readonly record struct OriginBasis(string Kind, string? ReferencedDocumentId);
 
-    private static (OriginClaim Claim, OriginBasis Basis) ChooseOrigin(
-        IReadOnlyList<StudyDocument> component, VisibleFields fields)
+    private (OriginClaim Claim, OriginBasis Basis) ChooseOrigin(
+        IReadOnlyList<StudyDocument> component,
+        VisibleFields fields,
+        IComparer<StudyDocument> order)
     {
         var hasAnyMetadata = component.Any(d =>
             d.PublishedAt is not null ||
@@ -188,7 +199,7 @@ public sealed class RuleAttributor
             {
                 var authored = component
                     .Where(d => d.Author is not null && d.Author.Contains(wire, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(d => d.PublishedAt ?? d.FetchedAt)
+                    .OrderBy(d => d, order)
                     .FirstOrDefault();
                 if (authored is not null)
                     return (OriginClaim.Of(authored.Id, 0.9), new OriginBasis("wire-author", authored.Id));
@@ -199,7 +210,7 @@ public sealed class RuleAttributor
         {
             var copy = component
                 .Where(d => d.CanonicalUrl is not null)
-                .OrderBy(d => d.PublishedAt ?? d.FetchedAt)
+                .OrderBy(d => d, order)
                 .FirstOrDefault();
             if (copy is not null)
             {
@@ -214,13 +225,49 @@ public sealed class RuleAttributor
         {
             var earliestPublished = component
                 .Where(d => d.PublishedAt is not null)
-                .OrderBy(d => d.PublishedAt).ThenBy(d => d.FetchedAt)
+                .OrderBy(d => d.PublishedAt).ThenBy(d => d.Id, StringComparer.Ordinal)
                 .First();
             return (OriginClaim.Of(earliestPublished.Id, 0.7), new OriginBasis("published", earliestPublished.Id));
         }
 
-        var earliestFetched = component.OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal).First();
-        return (OriginClaim.Of(earliestFetched.Id, 0.45), new OriginBasis("fetched", earliestFetched.Id));
+        // No lineage evidence: the best available is the earliest *visible*
+        // version. At R0/R1 that is a day-level date plus an arbitrary id
+        // tie-break, so the confidence is deliberately low.
+        var earliestVisible = component.OrderBy(d => d, order).First();
+        var confidence = fields.FullTimestamp ? 0.7 : 0.45;
+        return (OriginClaim.Of(earliestVisible.Id, confidence), new OriginBasis("visible-order", earliestVisible.Id));
+    }
+
+    // Ordering evidence actually exposed at this representation level.
+    private int CompareOrderEvidence(StudyDocument a, StudyDocument b, VisibleFields fields)
+    {
+        if (fields.FullTimestamp)
+        {
+            if (a.PublishedAt is not null && b.PublishedAt is not null)
+                return CompareInstants(a.PublishedAt.Value, b.PublishedAt.Value, a.Id, b.Id);
+            if (fields.FetchTimestamp)
+                return CompareInstants(a.FetchedAt, b.FetchedAt, a.Id, b.Id);
+            // R2 with an undated document: it has no visible date at all.
+            return CompareIds(a.Id, b.Id);
+        }
+
+        // R0/R1: only the printed day-level date is visible.
+        var byDay = a.PackageDate.CompareTo(b.PackageDate);
+        return byDay != 0 ? byDay : CompareIds(a.Id, b.Id);
+    }
+
+    private int CompareInstants(DateTimeOffset a, DateTimeOffset b, string aId, string bId)
+    {
+        var byTime = a.CompareTo(b);
+        return byTime != 0 ? byTime : CompareIds(aId, bId);
+    }
+
+    // The id tie-break is an arbitrary but deterministic convention; the
+    // reverse-id option exists only for a sensitivity analysis.
+    private int CompareIds(string a, string b)
+    {
+        var byId = string.CompareOrdinal(a, b);
+        return _options.ReverseIdTieBreak ? -byId : byId;
     }
 
     private static bool IsAmplification(StudyDocument d, VisibleFields fields)

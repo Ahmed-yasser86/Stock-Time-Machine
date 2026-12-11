@@ -7,6 +7,13 @@ namespace StockTimeMachine.AttributionStudy;
 // a per-day cap. Shared/syndicated rows owned by another symbol are invisible.
 // Q1 returns the full candidate set. The oracle arm is scoped to documents that
 // truly belong to the query narrative (fixture ground truth, used only here).
+//
+// Documented deviation: the production providers fetch a trailing window (e.g.
+// 7 days back from collection time), not a window centred on a query document.
+// Q0 here is [query - 8d, query + 8d] because the study attributes one story
+// and later-fetched versions must not be excluded by construction. On this
+// corpus documents are minutes apart, so the only affected document is the
+// deliberate ten-day-old noise item, which both window shapes exclude.
 public static class Retrieval
 {
     public const int WindowDays = 8;

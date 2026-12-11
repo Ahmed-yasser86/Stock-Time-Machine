@@ -26,6 +26,7 @@ public static class ReportWriter
         ErrorTable(sb, results);
         StratumTable(sb, arms);
         RelationTable(sb, arms);
+        TargetTable(sb, arms, results);
         RiskTable(sb, arms);
         EffectsTable(sb, effects);
         PilotTable(sb, pilot);
@@ -116,6 +117,44 @@ public static class ReportWriter
                 $"| {a.ArmId} | {Prf(a.Republication)} | {Prf(a.Amplification)} | {Prf(a.Independent)} |");
         }
         sb.AppendLine();
+    }
+
+    private static void TargetTable(
+        StringBuilder sb, IReadOnlyList<ArmMetrics> arms, IReadOnlyList<ArmResult> results)
+    {
+        sb.AppendLine("## Earliest-observed target and macro F1");
+        sb.AppendLine();
+        sb.AppendLine("Earliest-observed is scored separately and is never treated as origin. Macro F1 averages per-story F1 over stories with relation activity.");
+        sb.AppendLine();
+        sb.AppendLine("| arm | earliest observed correct/scored | accuracy | macro origin | macro republication | macro amplification | macro independence |");
+        sb.AppendLine("|---|---|---|---|---|---|---|");
+        foreach (var a in arms)
+        {
+            sb.AppendLine(
+                $"| {a.ArmId} | {a.EarliestObservedCorrect}/{a.EarliestObservedScored} | {Pct(a.EarliestObservedAccuracy)} | " +
+                $"{N(a.MacroOriginF1)} | {N(a.MacroRepublicationF1)} | {N(a.MacroAmplificationF1)} | {N(a.MacroIndependentF1)} |");
+        }
+        sb.AppendLine();
+
+        var errors = results
+            .SelectMany(r => r.Stories
+                .Where(e => !Evaluator.EarliestObservedCorrect(e))
+                .Select(e => (Arm: r.ArmId, Evaluation: e)))
+            .ToList();
+        if (errors.Count > 0)
+        {
+            sb.AppendLine("Earliest-observed mismatches:");
+            sb.AppendLine();
+            foreach (var (arm, evaluation) in errors)
+            {
+                var expected = evaluation.Documents
+                    .OrderBy(d => d.FetchedAt).ThenBy(d => d.Id, StringComparer.Ordinal)
+                    .FirstOrDefault()?.Id;
+                sb.AppendLine(
+                    $"- {arm}: {evaluation.Story.Id} claimed {evaluation.Prediction.EarliestObservedDocumentId ?? "null"}, expected {expected}");
+            }
+            sb.AppendLine();
+        }
     }
 
     private static void RiskTable(StringBuilder sb, IReadOnlyList<ArmMetrics> arms)
