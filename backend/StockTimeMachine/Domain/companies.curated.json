@@ -18,5 +18,9 @@
   "HD": { "name": "Home Depot, Inc.", "cik": "0000354950", "exchange": "NYSE", "sector": "Consumer Discretionary", "industry": "Specialty Retail" },
   "DIS": { "name": "Walt Disney Co.", "cik": "0001001039", "exchange": "NYSE", "sector": "Communication Services", "industry": "Entertainment" },
   "BAC": { "name": "Bank of America Corp.", "cik": "000070858", "exchange": "NYSE", "sector": "Financials", "industry": "Banks" },
-  "XOM": { "name": "Exxon Mobil Corp.", "cik": "0000034088", "exchange": "NYSE", "sector": "Energy", "industry": "Oil, Gas & Consumable Fuels" }
+  "XOM": { "name": "Exxon Mobil Corp.", "cik": "0000034088", "exchange": "NYSE", "sector": "Energy", "industry": "Oil, Gas & Consumable Fuels" },
+  "LIN": { "name": "Linde plc", "cik": "0001707925", "exchange": "NASDAQ", "sector": "Materials", "industry": "Chemicals" },
+  "GE": { "name": "GE Aerospace", "cik": "0000040545", "exchange": "NYSE", "sector": "Industrials", "industry": "Aerospace & Defense" },
+  "NEE": { "name": "NextEra Energy, Inc.", "cik": "0000753308", "exchange": "NYSE", "sector": "Utilities", "industry": "Electric Utilities" },
+  "PLD": { "name": "Prologis, Inc.", "cik": "0001045609", "exchange": "NYSE", "sector": "Real Estate", "industry": "Industrial REITs" }
 }

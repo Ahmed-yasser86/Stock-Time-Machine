@@ -25749,8 +25749,8 @@
     "name": "General Electric Co",
     "cik": "0000040545",
     "exchange": "NYSE",
-    "sector": "",
-    "industry": ""
+    "sector": "Industrials",
+    "industry": "Aerospace & Defense"
   },
   "GEBRF": {
     "name": "Greenbriar Sustainable Living Inc.",
@@ -36564,8 +36564,8 @@
     "name": "Linde Plc",
     "cik": "0001707925",
     "exchange": "Nasdaq",
-    "sector": "",
-    "industry": ""
+    "sector": "Materials",
+    "industry": "Chemicals"
   },
   "LINC": {
     "name": "Lincoln Educational Services Corp",
@@ -42150,8 +42150,8 @@
     "name": "Nextera Energy Inc",
     "cik": "0000753308",
     "exchange": "NYSE",
-    "sector": "",
-    "industry": ""
+    "sector": "Utilities",
+    "industry": "Electric Utilities"
   },
   "NEE-PN": {
     "name": "Nextera Energy Inc",
@@ -48394,8 +48394,8 @@
     "name": "Prologis, Inc.",
     "cik": "0001045609",
     "exchange": "NYSE",
-    "sector": "",
-    "industry": ""
+    "sector": "Real Estate",
+    "industry": "Industrial REITs"
   },
   "PLDGP": {
     "name": "Prologis, Inc.",

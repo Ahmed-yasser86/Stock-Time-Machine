@@ -106,6 +106,29 @@ public class JsonCompanyDirectoryTests
     }
 
     [Fact]
+    public void All_CuratedRegistry_CoversEveryGicsSector()
+    {
+        // One company per GICS sector at minimum: a cross-sector claim is
+        // meaningless while whole sectors are absent from the registry.
+        var dir = new JsonCompanyDirectory(NullLogger<JsonCompanyDirectory>.Instance);
+
+        var present = dir.All()
+            .Select(c => c.Sector)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sector in new[]
+                 {
+                     "Technology", "Communication Services", "Consumer Discretionary",
+                     "Consumer Staples", "Health Care", "Financials", "Energy",
+                     "Materials", "Industrials", "Utilities", "Real Estate",
+                 })
+        {
+            Assert.Contains(sector, present);
+        }
+    }
+
+    [Fact]
     public void Search_CommonTerm_ReturnsCappedResults()
     {
         var dir = new JsonCompanyDirectory(NullLogger<JsonCompanyDirectory>.Instance);
