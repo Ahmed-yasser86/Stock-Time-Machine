@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace StockTimeMachine;
 
@@ -27,15 +27,12 @@ public class InvestigationJobRunner : IInvestigationJobRunner
     public int RunningCount => _running.Count;
     public TimeSpan Timeout => _timeout;
 
-    public InvestigationJobRunner(IServiceScopeFactory scopes, IConfiguration config, ILogger<InvestigationJobRunner> logger)
+    public InvestigationJobRunner(IServiceScopeFactory scopes, IOptions<JobsOptions> options, ILogger<InvestigationJobRunner> logger)
     {
         _scopes = scopes;
-        var minutes = double.TryParse(config["Jobs:TimeoutMinutes"],
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var m) && m > 0 ? m : 60;
-        _timeout = TimeSpan.FromMinutes(minutes);
-        var maxConcurrent = int.TryParse(config["Jobs:MaxConcurrent"], out var mc) && mc > 0 ? mc : 2;
-        _capacity = new JobCapacityGate(maxConcurrent);
+        var jobs = options.Value;
+        _timeout = jobs.Timeout;
+        _capacity = new JobCapacityGate(jobs.EffectiveMaxConcurrent);
         _logger = logger;
     }
 

@@ -1,5 +1,5 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Qdrant.Client;
 using Qdrant.Client.Grpc;
 
@@ -30,14 +30,15 @@ public class QdrantVectorStore : IVectorStore
     private readonly ILogger<QdrantVectorStore> _logger;
     private readonly AsyncOnce _ensure = new();
 
-    public QdrantVectorStore(IConfiguration config, ILogger<QdrantVectorStore> logger)
+    public QdrantVectorStore(IOptions<QdrantOptions> options, ILogger<QdrantVectorStore> logger)
     {
         _logger = logger;
         // Keys travel server-side only (user-secrets/env Qdrant:ApiKey);
         // never logged, never returned, never committed.
-        var host = (config["Qdrant:Host"] ?? "").Trim();
-        var apiKey = (config["Qdrant:ApiKey"] ?? "").Trim();
-        var port = int.TryParse(config["Qdrant:Port"], out var p) && p > 0 ? p : 6334;
+        var configured = options.Value;
+        var host = (configured.Host ?? "").Trim();
+        var apiKey = (configured.ApiKey ?? "").Trim();
+        var port = configured.Port > 0 ? configured.Port : QdrantOptions.DefaultPort;
         if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(apiKey))
         {
             _logger.LogInformation("Qdrant not configured (Qdrant:Host/Qdrant:ApiKey); vector store unavailable");

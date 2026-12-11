@@ -23,6 +23,11 @@ builder.Host.UseSerilog((HostBuilderContext context, IServiceProvider services, 
 builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 builder.Services.AddMemoryCache();
+// Typed configuration at the composition root: consumers take IOptions<T>
+// instead of reading raw string keys.
+builder.Services.Configure<JobsOptions>(builder.Configuration.GetSection(JobsOptions.SectionName));
+builder.Services.Configure<QdrantOptions>(builder.Configuration.GetSection(QdrantOptions.SectionName));
+builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection(GeminiOptions.SectionName));
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddAuthentication(JwtCookieAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, JwtCookieAuthenticationHandler>(
@@ -272,7 +277,8 @@ builder.Services.AddSingleton<IGeminiClient>(sp =>
         new GeminiClient(
             sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(GeminiClient)),
             sp.GetRequiredService<ILogger<GeminiClient>>(),
-            sp.GetRequiredService<IConfiguration>()),
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GeminiOptions>>()),
         sp.GetRequiredService<ILogger<CachingGeminiClient>>()));
 builder.Services.AddHttpClient(nameof(JinaReaderClient));
 builder.Services.AddSingleton<IArticleContentClient>(sp =>

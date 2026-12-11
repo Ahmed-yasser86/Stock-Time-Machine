@@ -72,13 +72,10 @@ public class InvestigationJobRunnerErrorObservationTests
         var store = new Mock<IInvestigationJobStore>();
         store.Setup(s => s.CreateAsync(It.IsAny<InvestigationJob>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InvestigationJob job, CancellationToken _) => job);
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jobs:MaxConcurrent"] = "1",
-        }).Build();
         var logger = new CapturingLogger();
         var runner = new InvestigationJobRunner(
-            new ScopeFactory(new Provider(store.Object)), config, logger);
+            new ScopeFactory(new Provider(store.Object)),
+            Microsoft.Extensions.Options.Options.Create(new JobsOptions { MaxConcurrent = 1 }), logger);
 
         await runner.StartAsync("AAPL", new DateOnly(2026, 6, 15), NewsSources.Gdelt);
 

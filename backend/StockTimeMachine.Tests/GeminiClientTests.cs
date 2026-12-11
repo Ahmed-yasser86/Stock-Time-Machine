@@ -19,7 +19,13 @@ public class GeminiClientTests
             .Build();
 
     private static GeminiClient Client(HttpMessageHandler handler) =>
-        new(new HttpClient(handler), NullLogger<GeminiClient>.Instance, Config());
+        new(new HttpClient(handler), NullLogger<GeminiClient>.Instance, Config(),
+            Microsoft.Extensions.Options.Options.Create(new GeminiOptions
+            {
+                ApiKey = "test",
+                EmbeddingModel = "gemini-embedding-2-preview",
+                SummaryModel = "gemini-3.5-flash-lite",
+            }));
 
     private const string EmbedPayload = """{"embedding": {"values": [0.1, 0.2, 0.3]}}""";
 
@@ -101,7 +107,8 @@ public class GeminiClientTests
         var config = new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?>()).Build();
         var sut = new GeminiClient(new HttpClient(new StubHttpMessageHandler("{}")),
-            NullLogger<GeminiClient>.Instance, config);
+            NullLogger<GeminiClient>.Instance, config,
+            Microsoft.Extensions.Options.Options.Create(new GeminiOptions()));
 
         Assert.False(sut.IsEnabled);
         Assert.Null(await sut.SummarizeClusterAsync("prompt"));

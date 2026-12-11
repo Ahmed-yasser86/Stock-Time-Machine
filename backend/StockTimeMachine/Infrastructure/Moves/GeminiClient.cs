@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace StockTimeMachine;
 
@@ -28,14 +29,15 @@ public class GeminiClient : IGeminiClient
     public string SummaryModel => _summaryModel;
     public string EmbeddingModel => _embeddingModel;
 
-    public GeminiClient(HttpClient http, ILogger<GeminiClient> logger, IConfiguration config)
+    public GeminiClient(HttpClient http, ILogger<GeminiClient> logger, IConfiguration config, IOptions<GeminiOptions> options)
     {
         _http = http;
         _logger = logger;
         // Keys live server-side (user-secrets/env); never logged or returned.
-        _apiKey = config["Gemini:ApiKey"] ?? "";
-        _embeddingModel = config["Gemini:EmbeddingModel"] ?? "gemini-embedding-2-preview";
-        _summaryModel = config["Gemini:SummaryModel"] ?? "gemini-3.5-flash-lite";
+        var gemini = options.Value;
+        _apiKey = gemini.ApiKey ?? "";
+        _embeddingModel = gemini.EmbeddingModel ?? "gemini-embedding-2-preview";
+        _summaryModel = gemini.SummaryModel ?? "gemini-3.5-flash-lite";
         _embedLimiter = RateLimiterRegistry.Get("gemini-embed", config);
         _generateLimiter = RateLimiterRegistry.Get("gemini-generate", config);
         _http.Timeout = TimeSpan.FromSeconds(60);

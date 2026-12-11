@@ -124,18 +124,15 @@ public class InvestigationJobConcurrencyScenarioTests
             Func<IInvestigationJobStore>? storeFactory = null)
         {
             storeFactory ??= () => new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance);
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Jobs:TimeoutMinutes"] = timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["Jobs:MaxConcurrent"] = maxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            }).Build();
+            var options = Microsoft.Extensions.Options.Options.Create(
+                new JobsOptions { TimeoutMinutes = timeoutMinutes, MaxConcurrent = maxConcurrent });
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
             {
                 [typeof(IInvestigationJobStore)] = storeFactory(),
                 [typeof(IMoveDetectionService)] = moves,
                 [typeof(INarrativeService)] = narratives,
             }));
-            Runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+            Runner = new InvestigationJobRunner(factory, options, NullLogger<InvestigationJobRunner>.Instance);
         }
 
         public StockTimeMachineDbContext NewDb() => new(

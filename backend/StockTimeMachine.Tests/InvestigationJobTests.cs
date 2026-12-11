@@ -103,18 +103,15 @@ public class InvestigationJobTests
 
         public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60, int maxConcurrent = 2)
         {
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Jobs:TimeoutMinutes"] = timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["Jobs:MaxConcurrent"] = maxConcurrent.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            }).Build();
+            var options = Microsoft.Extensions.Options.Options.Create(
+                new JobsOptions { TimeoutMinutes = timeoutMinutes, MaxConcurrent = maxConcurrent });
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
             {
                 [typeof(IInvestigationJobStore)] = new InvestigationJobStore(NewScopedDb(), NullLogger<InvestigationJobStore>.Instance),
                 [typeof(IMoveDetectionService)] = moves,
                 [typeof(INarrativeService)] = narratives,
             }));
-            Runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+            Runner = new InvestigationJobRunner(factory, options, NullLogger<InvestigationJobRunner>.Instance);
         }
 
         public async Task<InvestigationJob?> WaitForTerminal(string id, int tries = 100)
@@ -391,11 +388,8 @@ public class InvestigationJobTests
             [typeof(IMoveDetectionService)] = new FastMoves(),
             [typeof(INarrativeService)] = new FastNarratives(),
         }));
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jobs:TimeoutMinutes"] = "60",
-        }).Build();
-        var runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+        var options = Microsoft.Extensions.Options.Options.Create(new JobsOptions { TimeoutMinutes = 60 });
+        var runner = new InvestigationJobRunner(factory, options, NullLogger<InvestigationJobRunner>.Instance);
 
         await runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);
 
@@ -424,11 +418,8 @@ public class InvestigationJobTests
                 [typeof(INarrativeService)] = new FastNarratives(),
             });
         });
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jobs:TimeoutMinutes"] = "60",
-        }).Build();
-        var runner = new InvestigationJobRunner(factory, config, NullLogger<InvestigationJobRunner>.Instance);
+        var options = Microsoft.Extensions.Options.Options.Create(new JobsOptions { TimeoutMinutes = 60 });
+        var runner = new InvestigationJobRunner(factory, options, NullLogger<InvestigationJobRunner>.Instance);
 
         var id = await runner.StartAsync("TSLA", new DateOnly(2020, 2, 20), NewsSources.Gdelt);
 
