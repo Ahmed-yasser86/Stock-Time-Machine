@@ -100,7 +100,24 @@ builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
     )
 );
 
+// Cross-replica provider budget: the composition root owns the concrete Redis
+// store and hands it to the Application-layer registry. Unset or unreachable
+// store => local-only rhythm (never a startup failure).
+var sharedRateBudget = builder.Configuration["RateLimits:Shared:Connection"];
+if (!string.IsNullOrWhiteSpace(sharedRateBudget))
+{
+    try
+    {
+        RateLimiterRegistry.UseSharedBudget(new RedisRateLimitShare(sharedRateBudget));
+    }
+    catch
+    {
+        // Degrade to the per-process rhythm; a limiter is not worth an outage.
+    }
+}
+
 builder.Services.AddScoped<StockTimeMachine.Web.Health.IDatabaseHealthProbe, StockTimeMachine.Web.Health.DatabaseHealthProbe>();
+builder.Services.AddScoped<IAppUserStore, AppUserStore>();
 
 // SEC EDGAR requires a contact User-Agent on every request. Configured via
 // SecEdgar:UserAgent — never hardcoded.

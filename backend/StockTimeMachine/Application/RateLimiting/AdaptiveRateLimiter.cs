@@ -269,29 +269,17 @@ public static class RateLimiterRegistry
     private static readonly ConcurrentDictionary<string, AdaptiveRateLimiter> Cache = new();
     private static readonly object ShareGate = new();
     private static IRateLimitShare? _share;
-    private static bool _shareInitialized;
 
-    public static AdaptiveRateLimiter Get(string name, IConfiguration config) =>
-        Cache.GetOrAdd(name, _ => new AdaptiveRateLimiter(LoadPolicy(name, config), Share(config), name));
-
-    // One shared budget per process, created from RateLimits:Shared:Connection.
-    // Unset or unreachable store => local-only rhythm (never a startup failure).
-    private static IRateLimitShare? Share(IConfiguration config)
+    // The host owns the shared cross-replica budget and hands it in at the
+    // composition root; Application never constructs an Infrastructure store.
+    public static void UseSharedBudget(IRateLimitShare? share)
     {
         lock (ShareGate)
-        {
-            if (_shareInitialized)
-                return _share;
-            _shareInitialized = true;
-            var connection = config["RateLimits:Shared:Connection"];
-            if (!string.IsNullOrWhiteSpace(connection))
-            {
-                try { _share = new RedisRateLimitShare(connection); }
-                catch { _share = null; }
-            }
-            return _share;
-        }
+            _share = share;
     }
+
+    public static AdaptiveRateLimiter Get(string name, IConfiguration config) =>
+        Cache.GetOrAdd(name, _ => new AdaptiveRateLimiter(LoadPolicy(name, config), Volatile.Read(ref _share), name));
 
     // Non-creating read for throttle-aware callers (staleness guards): null
     // when no traffic has shaped this scope yet — never fabricate state.
@@ -306,7 +294,6 @@ public static class RateLimiterRegistry
         {
             (_share as IDisposable)?.Dispose();
             _share = null;
-            _shareInitialized = false;
         }
     }
 
