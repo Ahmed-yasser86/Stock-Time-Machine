@@ -61,7 +61,7 @@ export function MethodologyExplainer() {
           </p>
         )}
         {answer && (
-          <div className="space-y-1 rounded-md bg-canvas p-2 text-sm">
+          <div className="space-y-1 rounded-md bg-surface-raised p-2 text-sm">
             <p>{answer.answer}</p>
             {answer.citedSections.length > 0 ? (
               <p className="text-xs text-fg-dim">

@@ -6,7 +6,7 @@ import { Badge } from './ui/badge';
  * surface so generation is recognizable at a glance (and in print). */
 export function AiBriefBlock({ brief, context }: { brief: ClusterBrief; context: string }) {
   return (
-    <div className="ai-brief space-y-1 rounded-md bg-canvas p-2">
+    <div className="ai-brief space-y-1 rounded-md bg-surface-raised p-2">
       <p className="flex flex-wrap items-center gap-2 text-xs">
         <Badge variant="outline">AI brief · {brief.model}</Badge>
         <span className="text-fg-dim">{context} — generated, non-deterministic, verify against the evidence</span>

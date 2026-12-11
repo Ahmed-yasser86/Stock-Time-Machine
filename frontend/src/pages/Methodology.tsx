@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ChevronDown } from 'lucide-react';
 import { api } from '../lib/api';
 import { buttonVariants } from '../components/ui/button';
 import { MethodologyExplainer } from '../components/MethodologyExplainer';
@@ -69,8 +69,12 @@ export default function Methodology() {
               open={i < 2 || hash === `#${slug(s.heading)}`}
               className="scroll-mt-20 rounded-xl border border-border bg-surface"
             >
-              <summary className="cursor-pointer list-none px-5 py-4 font-display text-lg font-semibold marker:hidden [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-display text-lg font-semibold marker:hidden [&::-webkit-details-marker]:hidden">
                 {s.heading}
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-fg-dim transition-transform [details[open]_&]:rotate-180"
+                />
               </summary>
               <p className="px-5 pb-5 text-sm leading-relaxed text-fg-muted">{s.body}</p>
             </details>
