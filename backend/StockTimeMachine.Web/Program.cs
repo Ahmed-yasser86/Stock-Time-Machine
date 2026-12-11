@@ -349,6 +349,9 @@ app.UseMiddleware<RequestSizeLimitMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseResponseCompression();
 app.UseHttpLogging();
+// Opt-in conditional caching for immutable GETs (inside compression so the
+// ETag describes the canonical, uncompressed body).
+app.UseMiddleware<ConditionalGetMiddleware>();
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
