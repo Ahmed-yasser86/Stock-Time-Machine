@@ -30,8 +30,33 @@ public class ExceptionHandlingMiddleware
 
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
-        var (statusCode, detail) = exception switch
+        var (statusCode, detail) = MapException(exception);
+
+        context.Response.ContentType = "application/problem+json";
+        context.Response.StatusCode = (int)statusCode;
+
+        var problemDetails = new ProblemDetails
         {
+            Status = (int)statusCode,
+            Title = GetTitle(statusCode),
+            Detail = detail,
+            Type = $"https://httpstatuses.com/{(int)statusCode}",
+        };
+        problemDetails.Extensions["traceId"] = context.TraceIdentifier;
+
+        await context.Response.WriteAsync(JsonSerializer.Serialize(problemDetails, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        }));
+    }
+
+    // Single mapping table for every exception surface; public so the
+    // vocabulary ↔ status contract is unit-testable without HTTP.
+    public static (HttpStatusCode Status, string Detail) MapException(Exception exception) =>
+        exception switch
+        {
+            ValidationException =>
+                (HttpStatusCode.BadRequest, exception.Message),
             InvalidHistoricalDateException =>
                 (HttpStatusCode.BadRequest, exception.Message),
             UnsupportedCompanyException =>
@@ -51,24 +76,6 @@ public class ExceptionHandlingMiddleware
             _ =>
                 (HttpStatusCode.InternalServerError, "Something went wrong. Please try again.")
         };
-
-        context.Response.ContentType = "application/problem+json";
-        context.Response.StatusCode = (int)statusCode;
-
-        var problemDetails = new ProblemDetails
-        {
-            Status = (int)statusCode,
-            Title = GetTitle(statusCode),
-            Detail = detail,
-            Type = $"https://httpstatuses.com/{(int)statusCode}",
-        };
-        problemDetails.Extensions["traceId"] = context.TraceIdentifier;
-
-        await context.Response.WriteAsync(JsonSerializer.Serialize(problemDetails, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        }));
-    }
 
     private static string GetTitle(HttpStatusCode statusCode) => statusCode switch
     {
