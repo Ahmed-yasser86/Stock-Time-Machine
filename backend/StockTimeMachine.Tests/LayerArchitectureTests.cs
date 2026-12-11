@@ -93,17 +93,13 @@ public class LayerArchitectureTests
     }
 
     [Fact]
-    public void Domain_DoesNotReferenceApplication_ExceptDocumentedArch004()
+    public void Domain_DoesNotReferenceApplication()
     {
         var domain = DeclaredTypes(Path.Combine(CoreRoot, "Domain"));
         var application = DeclaredTypes(Path.Combine(CoreRoot, "Application"));
 
-        // Known pending item: HistoricalSnapshot's NewsRelevance property
-        // name collides with the Application helper. It is known and must not
-        // grow.
         AssertNoReferences(
-            Path.Combine(CoreRoot, "Domain"), domain, application, "Domain -> Application",
-            ("HistoricalSnapshot.cs", "NewsRelevance"));
+            Path.Combine(CoreRoot, "Domain"), domain, application, "Domain -> Application");
     }
 
     [Fact]
