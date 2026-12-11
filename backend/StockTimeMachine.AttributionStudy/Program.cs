@@ -29,6 +29,14 @@ public static class Program
                     return await ProbeAsync();
                 case "run":
                     return await RunAsync(args);
+                case "plan":
+                    return HybridProgram.Plan(args);
+                case "packet":
+                    return HybridProgram.Packet(args);
+                case "preannotate":
+                    return await HybridProgram.PreAnnotateAsync(args);
+                case "agreement":
+                    return HybridProgram.Agreement(args);
                 default:
                     Usage();
                     return 2;
@@ -46,7 +54,11 @@ public static class Program
             "usage:\n" +
             "  fixtures\n" +
             "  probe\n" +
-            "  run --out <dir> [--prereg PREREGISTRATION.md] [--pilot 1|0] [--max-calls 40] [--pilot-stories 12]");
+            "  run --out <dir> [--prereg PREREGISTRATION.md] [--pilot 1|0] [--max-calls 40] [--pilot-stories 12]\n" +
+            "  plan --registry <export.json> [--out <dir>] [--target 100]\n" +
+            "  packet --registry <export.json> [--out <dir>] [--target 100] [--seed hybrid-v1]\n" +
+            "  preannotate --packet <review-packet.json> [--annotations <json>] [--out <dir>] [--max-calls 40]\n" +
+            "  agreement --labels <labels.json> [--out <dir>]");
 
     private static int Fixtures()
     {
@@ -169,7 +181,7 @@ public static class Program
         return 0;
     }
 
-    private static IGeminiClient BuildGemini()
+    internal static IGeminiClient BuildGemini()
     {
         var config = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)
