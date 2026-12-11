@@ -6,23 +6,24 @@ namespace StockTimeMachine;
 public class JsonCompanyDirectory : ICompanyDirectory
 {
     private readonly Dictionary<string, CompanyInfo> _bySymbol;
-    private readonly ILogger<JsonCompanyDirectory> _logger;
 
     public JsonCompanyDirectory(ILogger<JsonCompanyDirectory> logger)
+        : this(logger, new JsonCompanyFileSource())
     {
-        _logger = logger;
-        _bySymbol = Load();
     }
 
-    private static Dictionary<string, CompanyInfo> Load()
+    public JsonCompanyDirectory(ILogger<JsonCompanyDirectory> logger, ICompanyDirectorySource source)
     {
-        var path = ResolveDataPath();
-        if (!File.Exists(path))
+        _bySymbol = Load(source.Read());
+    }
+
+    private static Dictionary<string, CompanyInfo> Load(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
         {
             return new Dictionary<string, CompanyInfo>(StringComparer.OrdinalIgnoreCase);
         }
 
-        var json = File.ReadAllText(path);
         var raw = JsonSerializer.Deserialize<Dictionary<string, CompanyEntry>>(json, new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
@@ -42,26 +43,6 @@ public class JsonCompanyDirectory : ICompanyDirectory
                 entry.Industry ?? "");
         }
         return result;
-    }
-
-    private static string ResolveDataPath()
-    {
-        var configured = Environment.GetEnvironmentVariable("STM_DIRECTORY_PATH");
-        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
-            return configured;
-
-        var appRoot = AppContext.BaseDirectory;
-        foreach (var rel in new[] { "Domain", "Directory" })
-        {
-            var c = Path.Combine(appRoot, rel, "companies.json");
-            if (File.Exists(c)) return c;
-        }
-        foreach (var rel in new[] { "Domain", "Directory" })
-        {
-            var c = Path.Combine(appRoot, "..", "..", "..", "..", rel, "companies.json");
-            if (File.Exists(c)) return Path.GetFullPath(c);
-        }
-        return Path.Combine(appRoot, "Domain", "companies.json");
     }
 
     public bool TryGet(string symbol, out CompanyInfo? company)

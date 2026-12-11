@@ -34,12 +34,12 @@ public class CompareController : ControllerBase
         var picks = (symbols ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(s => s.ToUpperInvariant()).Distinct().Take(2).ToList();
         if (picks.Count < 2)
-            throw new InvalidHistoricalDateException("At least two symbols are required.");
+            throw new ValidationException("At least two symbols are required.");
         var parsedDate = RequestValidation.RequireDate(date);
         var sharedTerms = (terms ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(6).ToList();
         if (sharedTerms.Count == 0)
-            throw new InvalidHistoricalDateException("At least one shared term is required.");
+            throw new ValidationException("At least one shared term is required.");
 
         var selectedNewsSource = NewsSources.Normalize(newsSource);
         var brief = await _narratives.BriefSharedThread(picks, parsedDate, selectedNewsSource, sharedTerms, ct);
@@ -64,7 +64,7 @@ public class CompareController : ControllerBase
         var picks = (symbols ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(s => s.ToUpperInvariant()).Distinct().Take(2).ToList();
         if (picks.Count != 2)
-            throw new InvalidHistoricalDateException("Exactly two symbols are required.");
+            throw new ValidationException("Exactly two symbols are required.");
         var parsedDate = RequestValidation.RequireDate(date);
 
         var selectedNewsSource = NewsSources.Normalize(newsSource);

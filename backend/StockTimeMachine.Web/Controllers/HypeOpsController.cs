@@ -21,7 +21,7 @@ public class HypeOpsController : ControllerBase
     private readonly IHypeResemblanceService _resemblance;
     private readonly IHypeCaseIndexer _indexer;
     private readonly IHypeFilingService _filingSummaries;
-    private readonly IVectorStore _vectors;
+    private readonly IVectorReader _vectors;
     private readonly IInvestigationJobStore _jobs;
     private readonly INewsProviderFactory _newsFactory;
     private readonly IConfiguration _config;
@@ -34,7 +34,7 @@ public class HypeOpsController : ControllerBase
         IHypeResemblanceService resemblance,
         IHypeCaseIndexer indexer,
         IHypeFilingService filingSummaries,
-        IVectorStore vectors,
+        IVectorReader vectors,
         IInvestigationJobStore jobs,
         INewsProviderFactory newsFactory,
         IConfiguration config,
@@ -286,20 +286,12 @@ public class HypeOpsController : ControllerBase
             if (best.HasValue)
                 bests.Add(best.Value);
         }
-        bests.Sort();
-        double Quantile(double q) => bests.Count == 0 ? 0 :
-            bests[Math.Min(bests.Count - 1, (int)(q * bests.Count))];
-        var buckets = new int[10];
-        foreach (var s in bests)
-            buckets[Math.Min(9, (int)(s * 10))]++;
+        var distribution = HypeSupport.SummarizeScores(bests);
         return Ok(new HypeCaseStatsResponse(
-            library.Count, bests.Count,
-            bests.Count == 0 ? 0 : Math.Round(bests[0], 3),
-            bests.Count == 0 ? 0 : Math.Round(bests[^1], 3),
-            Math.Round(Quantile(0.5), 3),
-            Math.Round(Quantile(0.25), 3),
-            Math.Round(Quantile(0.75), 3),
-            buckets.ToList()));
+            library.Count, distribution.Scored,
+            distribution.Min, distribution.Max,
+            distribution.Median, distribution.Q1, distribution.Q3,
+            distribution.Buckets.ToList()));
     }
 
     private static readonly System.Text.Json.JsonSerializerOptions HypeStreamJson = new(System.Text.Json.JsonSerializerDefaults.Web);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 using StockTimeMachine;
 
@@ -52,6 +53,29 @@ public class SharedRateLimitTests
         await limiter.AcquireAsync(0);
 
         Assert.Equal(2, share.SpacingCalls);
+    }
+
+    // The shared budget is supplied by the composition root, not
+    // constructed by the Application-layer registry (no Application →
+    // Infrastructure edge for RedisRateLimitShare).
+    [Fact]
+    public async Task Registry_UsesSharedBudgetSuppliedByHost()
+    {
+        var share = new FakeShare();
+        RateLimiterRegistry.Reset();
+        try
+        {
+            RateLimiterRegistry.UseSharedBudget(share);
+            var limiter = RateLimiterRegistry.Get("gdelt", new ConfigurationBuilder().Build());
+
+            await limiter.AcquireAsync(0);
+
+            Assert.Equal(1, share.SpacingCalls);
+        }
+        finally
+        {
+            RateLimiterRegistry.Reset();
+        }
     }
 
     [Fact]

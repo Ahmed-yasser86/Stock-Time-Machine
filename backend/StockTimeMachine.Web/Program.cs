@@ -100,7 +100,24 @@ builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
     )
 );
 
+// Cross-replica provider budget: the composition root owns the concrete Redis
+// store and hands it to the Application-layer registry. Unset or unreachable
+// store => local-only rhythm (never a startup failure).
+var sharedRateBudget = builder.Configuration["RateLimits:Shared:Connection"];
+if (!string.IsNullOrWhiteSpace(sharedRateBudget))
+{
+    try
+    {
+        RateLimiterRegistry.UseSharedBudget(new RedisRateLimitShare(sharedRateBudget));
+    }
+    catch
+    {
+        // Degrade to the per-process rhythm; a limiter is not worth an outage.
+    }
+}
+
 builder.Services.AddScoped<StockTimeMachine.Web.Health.IDatabaseHealthProbe, StockTimeMachine.Web.Health.DatabaseHealthProbe>();
+builder.Services.AddScoped<IAppUserStore, AppUserStore>();
 
 // SEC EDGAR requires a contact User-Agent on every request. Configured via
 // SecEdgar:UserAgent — never hardcoded.
@@ -177,6 +194,7 @@ builder.Services.AddScoped<IPriceRepository, HistoricalDataRepository>();
 builder.Services.AddScoped<IFilingRepository, HistoricalDataRepository>();
 builder.Services.AddScoped<INewsRepository, HistoricalDataRepository>();
 builder.Services.AddScoped<IAiCacheRepository, HistoricalDataRepository>();
+builder.Services.AddSingleton<ICompanyDirectorySource, JsonCompanyFileSource>();
 builder.Services.AddSingleton<ICompanyDirectory, JsonCompanyDirectory>();
 // One in-flight provider call per identical miss, shared across requests.
 builder.Services.AddSingleton<SingleFlight>();
@@ -191,6 +209,7 @@ builder.Services.AddScoped<IFinancialSentimentAnalyzer>(sp =>
         sp.GetRequiredService<ILogger<FinBertSentimentAnalyzer>>(),
         sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
+builder.Services.AddScoped<EmbeddingCache>();
 builder.Services.AddScoped<IRelevanceService, RelevanceService>();
 builder.Services.AddScoped<IInvestigationJobStore, InvestigationJobStore>();
 // Hype registry: case library backing signal mining. Scoped like the other
@@ -205,7 +224,10 @@ builder.Services.AddScoped<IHypeBriefService, HypeBriefService>();
 // Hype vector store: Qdrant-backed resemblance index (reason: Qdrant
 // integration). Singleton client inside; unavailable without Qdrant:ApiKey,
 // and every consumer keeps its in-memory fallback.
-builder.Services.AddSingleton<IVectorStore, QdrantVectorStore>();
+builder.Services.AddSingleton<QdrantVectorStore>();
+builder.Services.AddSingleton<IVectorStore>(sp => sp.GetRequiredService<QdrantVectorStore>());
+builder.Services.AddSingleton<IVectorReader>(sp => sp.GetRequiredService<QdrantVectorStore>());
+builder.Services.AddSingleton<IVectorWriter>(sp => sp.GetRequiredService<QdrantVectorStore>());
 builder.Services.AddScoped<IHypeCaseIndexer, HypeCaseIndexer>();
 // Hype filings: per-filing regulatory context ingestion (reason: Issue 3 —
 // filing rows carry metadata only, so text is fetched, sized, and summarized
