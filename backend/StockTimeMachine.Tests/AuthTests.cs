@@ -38,12 +38,19 @@ public class AuthTests : IClassFixture<AuthTests.Factory>
                 var stale = services
                     .Where(d => d.ServiceType == typeof(DbContextOptions<StockTimeMachineDbContext>) ||
                                 d.ServiceType == typeof(DbContextOptions) ||
-                                d.ServiceType == typeof(StockTimeMachineDbContext))
+                                d.ServiceType == typeof(StockTimeMachineDbContext) ||
+                                d.ServiceType == typeof(IDbContextFactory<StockTimeMachineDbContext>))
                     .ToList();
                 foreach (var d in stale) services.Remove(d);
                 services.AddScoped(_ => new DbContextOptionsBuilder<StockTimeMachineDbContext>()
                     .UseInMemoryDatabase(_dbName).Options);
                 services.AddScoped<StockTimeMachineDbContext>();
+                services.AddScoped<IDbContextFactory<StockTimeMachineDbContext>>(sp =>
+                {
+                    var options = sp.GetRequiredService<DbContextOptions<StockTimeMachineDbContext>>();
+                    return new DelegateDbContextFactory<StockTimeMachineDbContext>(
+                        () => new StockTimeMachineDbContext(options));
+                });
             });
         }
     }

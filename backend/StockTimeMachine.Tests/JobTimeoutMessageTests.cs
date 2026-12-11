@@ -12,10 +12,10 @@ public class JobTimeoutMessageTests
     [Fact]
     public async Task ReapStale_Message_ReflectsConfiguredTimeout()
     {
-        using var db = new StockTimeMachineDbContext(
-            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options);
+        var options = new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var db = new StockTimeMachineDbContext(options);
         db.InvestigationJobs.Add(new InvestigationJob
         {
             Status = JobStatuses.Running,
@@ -23,10 +23,16 @@ public class JobTimeoutMessageTests
         });
         await db.SaveChangesAsync();
 
-        var store = new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance);
+        var store = new InvestigationJobStore(
+            new DelegateDbContextFactory<StockTimeMachineDbContext>(
+                () => new StockTimeMachineDbContext(options)),
+            NullLogger<InvestigationJobStore>.Instance);
         await store.ReapStaleAsync(TimeSpan.FromMinutes(30));
 
-        var job = await db.InvestigationJobs.SingleAsync();
+        // The reaper wrote through its own context; drop this context's
+        // tracked copy so the assertion reads the committed row.
+        db.ChangeTracker.Clear();
+        var job = await db.InvestigationJobs.AsNoTracking().SingleAsync();
         Assert.Equal(JobStatuses.Timeout, job.Status);
         Assert.Contains("30-minute", job.Error);
     }

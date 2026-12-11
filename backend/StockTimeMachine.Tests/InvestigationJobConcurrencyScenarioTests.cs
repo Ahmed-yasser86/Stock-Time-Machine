@@ -123,7 +123,9 @@ public class InvestigationJobConcurrencyScenarioTests
             int maxConcurrent = 2, double timeoutMinutes = 60,
             Func<IInvestigationJobStore>? storeFactory = null)
         {
-            storeFactory ??= () => new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance);
+            storeFactory ??= () => new InvestigationJobStore(
+                new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance);
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Jobs:TimeoutMinutes"] = timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -143,7 +145,8 @@ public class InvestigationJobConcurrencyScenarioTests
                 .UseInMemoryDatabase(_dbName).Options);
 
         public InvestigationJobStore Store =>
-            new(NewDb(), NullLogger<InvestigationJobStore>.Instance);
+            new(new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance);
 
         public async Task<InvestigationJob?> WaitForTerminal(string id, int tries = 200)
         {

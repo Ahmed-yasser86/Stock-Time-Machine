@@ -90,7 +90,10 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
+// One pool serves both the request-scoped context and IDbContextFactory
+// consumers (the SSE job stream polls for up to an hour and must not hold a
+// context for the whole request).
+builder.Services.AddPooledDbContextFactory<StockTimeMachineDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("StockTimeMachineDb"),
         sqlOptions => sqlOptions.EnableRetryOnFailure(
@@ -99,6 +102,8 @@ builder.Services.AddDbContextPool<StockTimeMachineDbContext>(options =>
             errorNumbersToAdd: null)
     )
 );
+builder.Services.AddScoped(sp =>
+    sp.GetRequiredService<IDbContextFactory<StockTimeMachineDbContext>>().CreateDbContext());
 
 // Cross-replica provider budget: the composition root owns the concrete Redis
 // store and hands it to the Application-layer registry. Unset or unreachable
