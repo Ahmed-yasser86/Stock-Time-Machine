@@ -40,6 +40,28 @@ public static class Program
             return 0;
         }
 
+        if (args.Contains("--clustering-real", StringComparer.Ordinal))
+        {
+            var realOut = args
+                .Where(a => a.StartsWith("--out=", StringComparison.Ordinal))
+                .Select(a => a[6..])
+                .FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "clustering-real-evaluation.json");
+            var realCorpusDir = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).FirstOrDefault()
+                ?? Path.Combine(Path.GetTempPath(), "opencode");
+            var embeddingsPath = Path.Combine(realCorpusDir, "embeddings.txt");
+            if (!File.Exists(embeddingsPath))
+            {
+                Console.Error.WriteLine($"missing embedding export '{embeddingsPath}'");
+                return 3;
+            }
+            var articles = Corpus.ReadEmbeddings(embeddingsPath);
+            var real = ClusteringEvaluation.RunReal(articles);
+            File.WriteAllText(realOut, JsonSerializer.Serialize(real, new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(ClusteringEvaluation.Summary(real));
+            Console.WriteLine($"report: {realOut}");
+            return 0;
+        }
+
         var positional = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         var flags = args.Where(a => a.StartsWith("--", StringComparison.Ordinal))
             .Select(a => a[2..].Split('=', 2))

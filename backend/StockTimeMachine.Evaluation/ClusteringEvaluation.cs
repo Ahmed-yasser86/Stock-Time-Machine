@@ -760,6 +760,183 @@ public static class ClusteringEvaluation
         return new ClusteringReport(seed, dimensions, seeds, fixtures, methodScores, curves, calibration, bbm, notes);
     }
 
+    // ---------------------------------------------------------------------
+    // Real-corpus structural diagnostics (no human labels)
+    // ---------------------------------------------------------------------
+
+    // One symbol's structural summary. There is no narrative ground truth in
+    // the real corpus, so nothing here is an accuracy score: the production
+    // partition is the reference, and the columns measure how other runs move
+    // away from it (subsample split/merge, alternative representations).
+    public sealed record RealStabilityRow(
+        string Symbol, int Articles, int Clusters,
+        double MedianSubsampleAri, double MedianSubsampleSplit, double MedianSubsampleMerge,
+        double CenteredAri, double DensityAri, double TwoStageAri);
+
+    public sealed record RealThresholdPoint(
+        double Threshold, int Clusters, double LargestShare, double SingletonRate, double Silhouette);
+
+    public sealed record RealRepresentationSweep(
+        string Representation, IReadOnlyList<RealThresholdPoint> Points);
+
+    public sealed record RealClusteringReport(
+        ulong Seed, int SubSamples,
+        IReadOnlyList<RealStabilityRow> Stability,
+        IReadOnlyList<RealRepresentationSweep> Sweeps,
+        IReadOnlyList<string> Notes);
+
+    // Structural-only evaluation on real embeddings. Production average
+    // linkage at 0.75 is the reference partition; a subsample re-clusters 80%
+    // of each symbol's articles and the shared articles are scored with ARI,
+    // over-split and over-merge. No label is inferred, so none of this can say
+    // which method is "correct" -- only how stable and how different they are.
+    public static RealClusteringReport RunReal(
+        IReadOnlyList<CorpusArticle> articles, ulong seed = 20261211UL, int subSamples = 10)
+    {
+        var bySymbol = articles
+            .GroupBy(a => a.Symbol)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToList();
+        var rows = new List<RealStabilityRow>();
+        for (int symbolIndex = 0; symbolIndex < bySymbol.Count; symbolIndex++)
+        {
+            var group = bySymbol[symbolIndex];
+            var vectors = group.Select(a => a.Vector).ToList();
+            var full = ProductionLabels(vectors);
+            var rng = new Random64(seed + 700_000 + (ulong)symbolIndex);
+
+            var aris = new List<double>();
+            var splits = new List<double>();
+            var merges = new List<double>();
+            for (int round = 0; round < subSamples; round++)
+            {
+                var kept = Enumerable.Range(0, vectors.Count)
+                    .Where(_ => rng.NextDouble() < 0.8)
+                    .ToList();
+                if (kept.Count < 3) continue;
+                var subLabels = ProductionLabels(kept.Select(i => vectors[i]).ToList());
+                var reference = kept.Select(i => full[i]).ToList();
+                aris.Add(StructuralInvariance.AdjustedRandIndex(reference, subLabels));
+                splits.Add(OverSplit(reference, subLabels));
+                merges.Add(OverMerge(reference, subLabels));
+            }
+
+            var centered = ProductionLabels(Corpus.Center(group.ToList()).Select(a => a.Vector).ToList());
+            var density = DensityMst(vectors);
+            var densityShared = Enumerable.Range(0, vectors.Count).Where(i => density[i] >= 0).ToList();
+            var densityAri = densityShared.Count < 2
+                ? 0
+                : StructuralInvariance.AdjustedRandIndex(
+                    densityShared.Select(i => full[i]).ToList(),
+                    densityShared.Select(i => density[i]).ToList());
+            var twoStage = TwoStage(vectors);
+            rows.Add(new RealStabilityRow(
+                group.Key, vectors.Count, full.Where(l => l >= 0).Distinct().Count(),
+                aris.Count == 0 ? 0 : Median(aris),
+                splits.Count == 0 ? 0 : Median(splits),
+                merges.Count == 0 ? 0 : Median(merges),
+                StructuralInvariance.AdjustedRandIndex(full, centered),
+                densityAri,
+                StructuralInvariance.AdjustedRandIndex(full, twoStage)));
+        }
+
+        var sweeps = new List<RealRepresentationSweep>();
+        foreach (var (representation, transform) in new (string, Func<IReadOnlyList<CorpusArticle>, IReadOnlyList<CorpusArticle>>)[]
+                 {
+                     ("raw", xs => xs),
+                     ("centered", xs => Corpus.Center(xs)),
+                 })
+        {
+            var perSymbol = bySymbol
+                .Select(g => HierarchySweep(transform(g.ToList()).Select(a => a.Vector).ToList()))
+                .ToList();
+            var points = new List<RealThresholdPoint>();
+            for (int p = 0; p < perSymbol[0].Count; p++)
+            {
+                var slice = perSymbol.Select(s => s[p]).ToList();
+                points.Add(new RealThresholdPoint(
+                    slice[0].Threshold,
+                    (int)Math.Round(Median(slice.Select(x => (double)x.Clusters).ToList())),
+                    Median(slice.Select(x => x.LargestShare).ToList()),
+                    Median(slice.Select(x => x.SingletonRate).ToList()),
+                    Median(slice.Select(x => x.Silhouette).ToList())));
+            }
+            sweeps.Add(new RealRepresentationSweep(representation, points));
+        }
+
+        var notes = new List<string>
+        {
+            "Real-corpus structural diagnostics only: the corpus has no human narrative labels, so ARI/F1 against truth are not computed.",
+            "Reference partition is production average linkage at its shipped threshold; split/merge and ARI measure deviation from it, not correctness.",
+            $"Seeds: base {seed}; one Random64 per symbol (seed + 700000 + symbol index); {subSamples} 80% subsamples per symbol.",
+            "Representation sweep thresholds are 0.55..0.95 step 0.01; silhouette uses cosine distance and scores singletons as 0 by convention.",
+            "Half-company discrimination in the pooling runner is an identity proxy, not narrative agreement.",
+        };
+        return new RealClusteringReport(seed, subSamples, rows, sweeps, notes);
+    }
+
+    private static List<RealThresholdPoint> HierarchySweep(IReadOnlyList<float[]> vectors)
+    {
+        var hierarchy = AverageHierarchy(vectors);
+        var unit = vectors.Select(Unit).ToList();
+        var similarity = new double[unit.Count, unit.Count];
+        for (int i = 0; i < unit.Count; i++)
+            for (int j = i + 1; j < unit.Count; j++)
+                similarity[i, j] = similarity[j, i] = Dot(unit[i], unit[j]);
+        var points = new List<RealThresholdPoint>();
+        for (var t = ThresholdGridStart; t <= ThresholdGridEnd + 1e-9; t += ThresholdGridStep)
+        {
+            var labels = hierarchy.LabelsAt(t);
+            var nonNoise = labels.Where(l => l >= 0).ToList();
+            var clusters = nonNoise.Distinct().Count();
+            var largest = nonNoise.Count == 0 ? 0 : nonNoise.GroupBy(l => l).Max(g => g.Count()) / (double)labels.Length;
+            var singletons = nonNoise.GroupBy(l => l).Count(g => g.Count() == 1) / (double)labels.Length;
+            points.Add(new RealThresholdPoint(
+                Math.Round(t, 2), clusters, largest, singletons,
+                SilhouetteFromSimilarity(similarity, labels)));
+        }
+        return points;
+    }
+
+    private static double SilhouetteFromSimilarity(double[,] similarity, IReadOnlyList<int> labels)
+    {
+        int n = labels.Count;
+        if (n < 2) return 0;
+        double sum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var own = Enumerable.Range(0, n).Where(j => j != i && labels[j] == labels[i]).ToList();
+            if (own.Count == 0) continue;
+            var a = own.Average(j => 1 - similarity[i, j]);
+            var b = double.MaxValue;
+            foreach (var group in Enumerable.Range(0, n).Where(j => labels[j] != labels[i]).GroupBy(j => labels[j]))
+                b = Math.Min(b, group.Average(j => 1 - similarity[i, j]));
+            if (b == double.MaxValue) continue;
+            var denom = Math.Max(a, b);
+            if (denom > 0) sum += (b - a) / denom;
+        }
+        return sum / n;
+    }
+
+    public static string Summary(RealClusteringReport report)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine($"real clustering diagnostics: seed {report.Seed}, {report.SubSamples} subsamples/symbol");
+        sb.AppendLine();
+        sb.AppendLine("STABILITY vs production@0.75 (ARI / over-split / over-merge)");
+        foreach (var row in report.Stability.OrderBy(r => r.Symbol, StringComparer.Ordinal))
+            sb.AppendLine($"  {row.Symbol,-6} n={row.Articles,3} k={row.Clusters,2}  subsample ARI {row.MedianSubsampleAri:F3} split {row.MedianSubsampleSplit:F3} merge {row.MedianSubsampleMerge:F3}  centered {row.CenteredAri:F3}  density {row.DensityAri:F3}  two-stage {row.TwoStageAri:F3}");
+        sb.AppendLine();
+        sb.AppendLine("REPRESENTATION SWEEP (median over symbols)");
+        foreach (var sweep in report.Sweeps)
+        {
+            var at075 = sweep.Points.MinBy(p => Math.Abs(p.Threshold - 0.75))!;
+            var bestSil = sweep.Points.MaxBy(p => p.Silhouette)!;
+            sb.AppendLine($"  {sweep.Representation,-8} @0.75 k {at075.Clusters,2} largest {at075.LargestShare:F2} singleton {at075.SingletonRate:F2} sil {at075.Silhouette:F3} | best silhouette {bestSil.Silhouette:F3}@{bestSil.Threshold:F2} (k {bestSil.Clusters})");
+        }
+        return sb.ToString();
+    }
+
     private static int[] ProductionLabels(IReadOnlyList<float[]> vectors)
     {
         var clusters = EmbeddingClustering.Cluster(vectors);
