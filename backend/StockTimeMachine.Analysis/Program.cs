@@ -15,6 +15,67 @@ var outputPath = args.Length > 1 ? args[1] : Path.Combine(corpusDir, "analysis-r
 const ulong Seed = 20261211;
 const int Permutations = 1000;
 
+// Structural-invariance battery: an isolated, read-only mode that needs no
+// database and no live service. It prefers the exported corpus when present
+// (capped so the O(n^3) greedy clustering stays bounded) and always runs on a
+// known-structure synthetic corpus too.
+if (args.Length > 0 && args[0] == "--structural")
+{
+    var structuralCorpus = args.Length > 1
+        ? args[1]
+        : Environment.GetEnvironmentVariable("STM_ANALYSIS_CORPUS") ?? ".";
+    var structuralOutput = args.Length > 2
+        ? args[2]
+        : Path.Combine(structuralCorpus, "structural-invariance.json");
+
+    var articles = StructuralInvariance.SyntheticCorpus(perCompany: 12, noise: 0.5, seed: Seed);
+    var dataSource = "synthetic";
+    // Known-structure duplicates: three copies of one A article and two of one
+    // B article, so the duplicate section measures a real inflation.
+    var firstA = articles.First(a => a.Company == "A").Vector;
+    var firstB = articles.First(a => a.Company == "B").Vector;
+    for (int i = 0; i < 3; i++) articles.Add(("A", firstA));
+    for (int i = 0; i < 2; i++) articles.Add(("B", firstB));
+    var embeddingsPath = Path.Combine(structuralCorpus, "embeddings.txt");
+    if (File.Exists(embeddingsPath))
+    {
+        var exported = Corpus.ReadEmbeddings(embeddingsPath)
+            .GroupBy(e => e.Symbol)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .SelectMany(g => g.OrderBy(e => e.Id, StringComparer.Ordinal).Take(20))
+            .Take(120)
+            .Select(e => (Company: e.Symbol, e.Vector))
+            .ToList();
+        if (exported.Select(e => e.Company).Distinct().Count() >= 2 && exported.Count >= 6)
+        {
+            articles = exported;
+            dataSource = "exported-corpus (capped at 20/symbol, 120 total)";
+        }
+    }
+
+    var structural = StructuralInvariance.Run(
+        articles,
+        thresholds: new[] { 0.60, 0.70, 0.75, 0.80, 0.85, 0.90 },
+        stabilitySamples: 50,
+        separationPermutations: 200,
+        seed: Seed);
+    var structuralReport = new
+    {
+        Mode = "structural-invariance",
+        Seed,
+        DataSource = dataSource,
+        Articles = articles.Count,
+        Fingerprint = StructuralInvariance.Fingerprint(structural),
+        Battery = structural,
+    };
+    var structuralJson = JsonSerializer.Serialize(
+        structuralReport, new JsonSerializerOptions { WriteIndented = true });
+    File.WriteAllText(structuralOutput, structuralJson);
+    Console.WriteLine(structuralJson);
+    Console.WriteLine($"\nwritten: {structuralOutput}");
+    return;
+}
+
 var prices = Corpus.ReadPrices(Path.Combine(corpusDir, "prices.csv"));
 var embeddings = Corpus.ReadEmbeddings(Path.Combine(corpusDir, "embeddings.txt"));
 var window = Corpus.ReadWindow(Path.Combine(corpusDir, "moves_live.json"));
