@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CartesianGrid,
   Legend,
@@ -26,6 +26,28 @@ import { Label } from '../components/ui/label';
 import { EmptySection, ErrorState } from '../components/StateBlocks';
 import { MethodLink } from '../components/MethodLink';
 import { SymbolPicker } from '../components/SymbolPicker';
+import { groupThreadPairs } from '../lib/pairs';
+import { PickTimeoutError, withTimeout } from '../lib/timeout';
+
+// A single pick took ~50 s live and a pair ~2.5 min before the retry storm was
+// fixed. This bounds one pick so a stalled request becomes an explicit,
+// retryable error instead of an endless spinner.
+const PICK_TIMEOUT_MS = 90_000;
+
+/** Seconds since the pending work started; resets when nothing is pending. */
+function useElapsedSeconds(active: boolean): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setSeconds(0);
+      return;
+    }
+    const started = Date.now();
+    const id = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return seconds;
+}
 
 function parseSymbols(raw: string | null): string[] {
   if (!raw) return [];
@@ -219,6 +241,12 @@ export default function Compare() {
   const newsSource = (params.get('newsSource') as NewsSource | null) ?? 'gdelt';
 
   const picksKey = picks.join('|');
+  const queryClient = useQueryClient();
+  const selectionKey = `${picksKey}|${date}|${newsSource}`;
+  // Cancellation is remembered per selection: changing picks/date/source
+  // makes the old flag inapplicable without an effect that resets it.
+  const [cancelledKey, setCancelledKey] = useState<string | null>(null);
+  const cancelled = cancelledKey === selectionKey;
   useEffect(() => {
     document.title =
       picks.length > 0 && date
@@ -230,12 +258,32 @@ export default function Compare() {
   const results = useQueries({
     queries: picks.map((symbol) => ({
       queryKey: ['moves', symbol, date, newsSource],
-      queryFn: () => api.moves(symbol, date, newsSource),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        withTimeout((inner) => api.moves(symbol, date, newsSource, inner), signal, PICK_TIMEOUT_MS),
       enabled: symbol !== '' && date !== '',
       staleTime: 5 * 60_000,
-      retry: 1,
+      // A deadline is not a transient network blip: retrying it doubles the
+      // wait. The user gets an explicit Retry instead.
+      retry: (failureCount: number, error: unknown) =>
+        !(error instanceof PickTimeoutError) && failureCount < 1,
     })),
   });
+
+  const cancelPicks = () => {
+    setCancelledKey(selectionKey);
+    void queryClient.cancelQueries({
+      predicate: (q) =>
+        q.queryKey[0] === 'moves' &&
+        q.queryKey[2] === date &&
+        q.queryKey[3] === newsSource &&
+        picks.includes(String(q.queryKey[1])),
+    });
+  };
+  const retryPicks = () => {
+    setCancelledKey(null);
+    for (const r of results)
+      if (r.isError || r.isPending) void r.refetch();
+  };
 
   const setPicks = (next: string[]) => {
     const p: Record<string, string> = { date, newsSource };
@@ -251,6 +299,7 @@ export default function Compare() {
     .map((r, i) => ({ symbol: picks[i], r }))
     .filter((x) => x.r.isError);
   const pending = results.some((r) => r.isPending);
+  const elapsed = useElapsedSeconds(pending && !cancelled);
   const thin = results
     .map((r, i) => ({ symbol: picks[i], r }))
     .filter((x) => x.r.isSuccess && !x.r.data.summary.sufficientHistory);
@@ -313,6 +362,7 @@ export default function Compare() {
     })),
   });
   const threadsPending = threadResults.some((r) => r.isPending);
+  const threadGroups = groupThreadPairs(threadsQuery.data?.pairs ?? []);
   const sharedThreads = (() => {
     const all: { symbol: string; thread: TopicCluster }[] = [];
     threadResults.forEach((r, i) => {
@@ -372,25 +422,41 @@ export default function Compare() {
       {picks.length === 0 || date === '' ? (
         <EmptySection
           title="Choose companies and a date"
-          body={`Pick up to ${MAX_COMPARE_PICKS} companies and one shared decision date. Comparison starts from cached prices — no extra provider cost.`}
+          body={`Pick up to ${MAX_COMPARE_PICKS} companies and one shared decision date. Prices come from the cache with no extra provider cost; an empty news window may still trigger one bounded live read per pick.`}
         />
       ) : (
         <>
-          {pending && (
-            <ol aria-label="Per-pick loading progress" aria-busy="true" className="space-y-1 text-sm">
-              {results.map((r, i) => (
-                <li key={picks[i]} className="flex items-baseline gap-2">
-                  <span aria-hidden="true">{r.isPending ? '◌' : r.isError ? '✕' : '✓'}</span>
-                  <span className={r.isPending ? 'text-fg' : 'text-fg-muted'}>
-                    <span className="font-mono">{picks[i]}</span>
-                    <span className="text-xs text-fg-dim">
-                      {' '}
-                      — {r.isPending ? 'detecting key movements…' : r.isError ? 'failed (isolated below)' : 'loaded'}
+          {pending && !cancelled && (
+            <div className="space-y-2">
+              <ol aria-label="Per-pick loading progress" aria-busy="true" className="space-y-1 text-sm">
+                {results.map((r, i) => (
+                  <li key={picks[i]} className="flex items-baseline gap-2">
+                    <span aria-hidden="true">{r.isPending ? '◌' : r.isError ? '✕' : '✓'}</span>
+                    <span className={r.isPending ? 'text-fg' : 'text-fg-muted'}>
+                      <span className="font-mono">{picks[i]}</span>
+                      <span className="text-xs text-fg-dim">
+                        {' '}
+                        — {r.isPending ? `detecting key movements… (${elapsed}s)` : r.isError ? 'failed (isolated below)' : 'loaded'}
+                      </span>
                     </span>
-                  </span>
-                </li>
-              ))}
-            </ol>
+                  </li>
+                ))}
+              </ol>
+              <Button variant="outline" size="sm" onClick={cancelPicks}>
+                Cancel
+              </Button>
+            </div>
+          )}
+          {cancelled && (
+            <Alert>
+              <AlertTitle>Comparison cancelled</AlertTitle>
+              <AlertDescription>
+                <p>In-flight picks were aborted in the browser; picks already loaded still show below.</p>
+                <Button variant="outline" size="sm" className="mt-2" onClick={retryPicks}>
+                  Retry remaining picks
+                </Button>
+              </AlertDescription>
+            </Alert>
           )}
           {failed.map(({ symbol, r }) => (
             <ErrorState
@@ -637,9 +703,9 @@ export default function Compare() {
                     <MethodLink anchor="cross-company-comparison" />
                   </div>
                   <p className="text-xs text-fg-dim">
-                    Cross-company thread pairs ranked by embedding similarity. Similarity is a
-                    discovery signal, not proof of a shared narrative. Open both threads and
-                    inspect the underlying articles.
+                    Cross-company thread pairs ranked by cross-thread mean embedding similarity.
+                    Similarity is a discovery signal, not proof of a shared narrative. Open both
+                    threads and inspect the underlying articles.
                   </p>
                 </CardHeader>
                 <CardContent>
@@ -660,11 +726,34 @@ export default function Compare() {
                     </p>
                   ) : (
                     <>
-                      <ul className="space-y-2">
-                        {threadsQuery.data.pairs.map((p, i) => (
-                          <PairCard key={i} pair={p} date={date} newsSource={newsSource} />
-                        ))}
-                      </ul>
+                      {threadGroups.related.length > 0 ? (
+                        <ul className="space-y-2">
+                          {threadGroups.related.map((p, i) => (
+                            <PairCard key={i} pair={p} date={date} newsSource={newsSource} />
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-sm text-fg-muted">
+                          No pair joins two multi-article threads. Only the provisional
+                          singleton leads below remain.
+                        </p>
+                      )}
+                      {threadGroups.provisional.length > 0 && (
+                        <div className="mt-4 space-y-2 border-t border-border-subtle pt-3">
+                          <p className="text-xs font-medium text-fg-dim">
+                            Provisional: pairs touching a singleton thread
+                          </p>
+                          <p className="text-xs text-fg-dim">
+                            A one-article thread has no cross-thread mean beyond its single
+                            pair, so these are leads to inspect, never ranked relationships.
+                          </p>
+                          <ul className="space-y-2">
+                            {threadGroups.provisional.map((p, i) => (
+                              <PairCard key={i} pair={p} date={date} newsSource={newsSource} />
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       {threadsQuery.data.duplicatePairsSkipped > 0 && (
                         <p className="mt-2 text-xs text-fg-dim">
                           {threadsQuery.data.duplicatePairsSkipped} identical-content pair(s)

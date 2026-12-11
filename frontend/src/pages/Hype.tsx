@@ -13,6 +13,7 @@ import { CutoffRule } from '../components/CutoffRule';
 import { GuidedTour } from '../components/GuidedTour';
 import { EmptySection, ErrorState, ReconstructionProgress, type StageEvent } from '../components/StateBlocks';
 import { MethodLink } from '../components/MethodLink';
+import { PeakComparison } from '../components/PeakComparison';
 import { SignalCard } from '../components/SignalCard';
 
 const HYPE_STAGES = [
@@ -116,6 +117,26 @@ export default function Hype() {
   const ready = symbol.length > 0 && date.length > 0;
   const [nonce, setNonce] = useState(0);
   const stream = useHypeStream(symbol, date, newsSource, nonce);
+  // Two frozen peaks from the loaded window, compared side by side. The
+  // selection is keyed to the window: peak dates are only meaningful inside it,
+  // so a new window reads as an empty selection without a reset effect.
+  const windowKey = `${symbol}|${date}|${newsSource}|${nonce}`;
+  const [compareState, setCompareState] = useState<{ key: string; dates: string[] }>({
+    key: windowKey,
+    dates: [],
+  });
+  const compareDates = compareState.key === windowKey ? compareState.dates : [];
+  const toggleCompare = (peakDate: string) => {
+    setCompareState((prev) => {
+      const base = prev.key === windowKey ? prev.dates : [];
+      const dates = base.includes(peakDate)
+        ? base.filter((d) => d !== peakDate)
+        : base.length >= 2
+          ? [base[1], peakDate]
+          : [...base, peakDate];
+      return { key: windowKey, dates };
+    });
+  };
   // Shape kept query-like so the results section below reads unchanged.
   const query = {
     data: stream.data ?? undefined,
@@ -156,6 +177,14 @@ export default function Hype() {
       newsSource: sourceInput,
     });
   };
+
+  const comparedPeaks = (() => {
+    if (compareDates.length !== 2 || !query.data) return null;
+    const selected = compareDates
+      .map((d) => query.data!.peaks.find((p) => p.peakDate === d))
+      .filter((p): p is NonNullable<typeof p> => !!p);
+    return selected.length === 2 ? selected : null;
+  })();
 
   return (
     <div className="space-y-8" data-tour="signals">
@@ -243,6 +272,13 @@ export default function Hype() {
             {query.data.casesConsidered} registry case(s) searched for prior occurrences.
             News via {query.data.newsSource}.
           </p>
+          {query.data.peaks.length > 1 && (
+            <p className="text-xs text-fg-dim">
+              Select up to two peaks below to compare their signals, evidence, vector-derived
+              resemblance and aftermath side by side.
+            </p>
+          )}
+          {comparedPeaks && <PeakComparison a={comparedPeaks[0]} b={comparedPeaks[1]} />}
           {query.data.peaks.length === 0 && (
             <EmptySection
               title="No key moves in this window"
@@ -263,6 +299,14 @@ export default function Hype() {
                     {peak.completeness !== 'full' && (
                       <Badge variant="outline">incomplete case data ({peak.completeness})</Badge>
                     )}
+                    <Button
+                      variant={compareDates.includes(peak.peakDate) ? 'default' : 'outline'}
+                      size="sm"
+                      aria-pressed={compareDates.includes(peak.peakDate)}
+                      onClick={() => toggleCompare(peak.peakDate)}
+                    >
+                      {compareDates.includes(peak.peakDate) ? 'Selected for comparison' : 'Compare'}
+                    </Button>
                   </div>
                   <p className="text-xs text-fg-dim">
                     Detection score {peak.score.toFixed(3)} · signals below co-occurred with this
