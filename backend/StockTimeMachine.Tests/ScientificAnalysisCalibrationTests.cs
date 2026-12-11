@@ -59,6 +59,43 @@ public class ScientificAnalysisCalibrationTests
         Assert.Equal(one.OneAtATime.Select(p => p.Spearman), two.OneAtATime.Select(p => p.Spearman));
     }
 
+    [Fact]
+    public void RollingInputs_UsesTheLiveWindowEvidence_AndStaysBounded()
+    {
+        var window = new MovesWindow();
+        var start = new DateOnly(2026, 4, 1);
+        for (int i = 0; i < 45; i++)
+            window.WindowPrices.Add(new PricePoint
+            {
+                Date = start.AddDays(i),
+                Open = 100 + i % 3, High = 101 + i % 3, Low = 99 + i % 3,
+                Close = 100 + i % 3, Volume = 1_000_000,
+            });
+        window.EvidenceByDate["2026-04-20"] = new MoveEvidence
+        {
+            News = { new NewsArticle { Id = "n1", PublishedAt = new DateTime(2026, 4, 20) } },
+            Filings = { new SecFiling { AccessionNumber = "a1", FiledAt = new DateTime(2026, 4, 21) } },
+            UnavailableLayers = { "social" },
+        };
+        window.Uncertainty = new UncertaintyIndex
+        {
+            Components =
+            {
+                new UncertaintyComponent { Name = "evidence-conflict", Value = 0.2 },
+            },
+        };
+
+        var inputs = UncertaintyWeightSensitivity.RollingInputs(window);
+        Assert.NotEmpty(inputs);
+        Assert.All(inputs, input =>
+        {
+            Assert.InRange(input.Coverage, 0, 1);
+            Assert.InRange(input.Instability, 0, 1);
+            Assert.Equal(0.2, input.Conflict, 10);
+            Assert.True(input.CoverageMeasured && input.ConflictMeasured && input.InstabilityMeasured);
+        });
+    }
+
     // ---- SCI-015 -------------------------------------------------------
 
     private static double[] Axis(int dimensions, int axis, double noise, SeededRandom rng)

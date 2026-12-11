@@ -111,6 +111,55 @@ public static class UncertaintyWeightSensitivity
             maxRange);
     }
 
+    // Rebuilds many real Decision Context inputs from one live window: every
+    // rolling sub-window of the given lengths ending at index >= firstEnd.
+    // Coverage and instability are recomputed from the window's own prices and
+    // evidence; conflict defaults to the live value because per-article scores
+    // are not stored in the window. The production Confidence grade depends on
+    // component count, not on the weights, so it cannot move under reweighting.
+    public static List<UncertaintyInput> RollingInputs(
+        MovesWindow window,
+        IReadOnlyList<int>? lengths = null,
+        int? conflictOverride = null,
+        int firstEnd = 29)
+    {
+        var prices = window.WindowPrices.OrderBy(p => p.Date).ToList();
+        var inputs = new List<UncertaintyInput>();
+        if (prices.Count < firstEnd + 1) return inputs;
+        var conflict = conflictOverride ?? window.Uncertainty?.Components
+            .FirstOrDefault(c => c.Name == "evidence-conflict")?.Value ?? 0;
+        foreach (var length in lengths ?? new[] { 20, 25, 30, 35, 40, 45 })
+            for (int end = firstEnd; end < prices.Count; end++)
+            {
+                int start = end - length + 1;
+                if (start < 0) continue;
+                var slice = prices.GetRange(start, length);
+                var dates = slice.Select(p => p.Date).ToHashSet();
+                var evidence = window.EvidenceByDate
+                    .Where(kv => DateOnly.TryParse(kv.Key, out var d) && dates.Contains(d))
+                    .Select(kv => kv.Value)
+                    .ToList();
+                var unavailable = evidence.SelectMany(e => e.UnavailableLayers)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                int tradingDays = slice.Count;
+                var layers = new List<(string Name, bool Unavailable, int Days)>
+                {
+                    ("regulatory", unavailable.Contains("regulatory"), evidence.SelectMany(e => e.Filings).Select(f => DateOnly.FromDateTime(f.FiledAt)).Distinct().Count()),
+                    ("news", unavailable.Contains("news"), evidence.SelectMany(e => e.News).Select(n => DateOnly.FromDateTime(n.PublishedAt)).Distinct().Count()),
+                    ("social", unavailable.Contains("social"), evidence.SelectMany(e => e.Social).Select(s => DateOnly.FromDateTime(s.CreatedAt)).Distinct().Count()),
+                    ("market", false, slice.Count > 0 ? 1 : 0),
+                };
+                var measured = layers.Where(l => !l.Unavailable).ToList();
+                if (measured.Count == 0) continue;
+                var completeness = measured.Average(l => l.Name == "market" ? 1.0 : (double)l.Days / tradingDays);
+                var summary = WindowStatistics.Summarize(slice);
+                var instability = Math.Clamp(0.6 * Math.Clamp(summary.Volatility / 50, 0, 1)
+                    + 0.4 * Math.Clamp(Math.Abs((double)summary.MaxDrawdownPct) / 25, 0, 1), 0, 1);
+                inputs.Add(new UncertaintyInput(1 - completeness, true, conflict, true, instability, true));
+            }
+        return inputs;
+    }
+
     private static double BandChangeShare(IReadOnlyList<double> baseline, IReadOnlyList<double> perturbed)
     {
         if (baseline.Count == 0) return 0;
