@@ -369,11 +369,13 @@ app.UseMiddleware<RequestSizeLimitMiddleware>();
 // Single error pipeline: the middleware maps domain exceptions to
 // RFC 7807 ProblemDetails with the user-facing copy from the user stories.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+// Http logging sits outside the conditional middleware: it must record the
+// status the client actually received (304), not the inner 200.
+app.UseHttpLogging();
 // Opt-in conditional caching for immutable GETs, registered outside response
 // compression so the ETag describes the bytes actually sent.
 app.UseMiddleware<ConditionalGetMiddleware>();
 app.UseResponseCompression();
-app.UseHttpLogging();
 app.UseRouting();
 app.UseCors("Frontend");
 app.UseAuthentication();
