@@ -76,7 +76,37 @@ public static class HypeSupport
             Math.Round(moves.Max(), 2),
             Math.Round(moves.Min(), 2));
     }
+
+    // Pattern-score distribution: sorted quantiles plus ten decile buckets
+    // over [0,1]. Pure and deterministic; the ops endpoint only feeds it the
+    // best non-self similarity per case and maps the result to a DTO.
+    public static HypeScoreDistribution SummarizeScores(IEnumerable<double> scores)
+    {
+        var sorted = scores.OrderBy(s => s).ToList();
+        double Quantile(double q) => sorted.Count == 0 ? 0 :
+            sorted[Math.Min(sorted.Count - 1, (int)(q * sorted.Count))];
+        var buckets = new int[10];
+        foreach (var score in sorted)
+            buckets[Math.Min(9, (int)(score * 10))]++;
+        return new HypeScoreDistribution(
+            sorted.Count,
+            sorted.Count == 0 ? 0 : Math.Round(sorted[0], 3),
+            sorted.Count == 0 ? 0 : Math.Round(sorted[^1], 3),
+            Math.Round(Quantile(0.5), 3),
+            Math.Round(Quantile(0.25), 3),
+            Math.Round(Quantile(0.75), 3),
+            buckets);
+    }
 }
+
+public sealed record HypeScoreDistribution(
+    int Scored,
+    double Min,
+    double Max,
+    double Median,
+    double Q1,
+    double Q3,
+    IReadOnlyList<int> Buckets);
 
 // Application-level aftermath aggregate. The Web layer maps this 1:1 to
 // HypeFollowedSummaryDto; the split keeps Web DTOs out of Application.
