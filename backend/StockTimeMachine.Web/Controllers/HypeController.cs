@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using StockTimeMachine;
 using StockTimeMachine.Web.Models.Dto;
@@ -22,7 +23,9 @@ public class HypeController : ControllerBase
     private readonly IInvestigationJobStore _jobs;
     private readonly ICompanyDirectory _directory;
     private readonly INewsProviderFactory _newsFactory;
+    private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<HypeController> _logger;
+    private readonly SignalsServices _defaultServices;
 
     public HypeController(
         IMoveDetectionService moves,
@@ -33,6 +36,7 @@ public class HypeController : ControllerBase
         IInvestigationJobStore jobs,
         ICompanyDirectory directory,
         INewsProviderFactory newsFactory,
+        IServiceScopeFactory scopes,
         ILogger<HypeController> logger)
     {
         _moves = moves;
@@ -43,8 +47,19 @@ public class HypeController : ControllerBase
         _jobs = jobs;
         _directory = directory;
         _newsFactory = newsFactory;
+        _scopes = scopes;
         _logger = logger;
+        _defaultServices = new SignalsServices(moves, narratives, cases, resemblance);
     }
+
+    // The scoped collaborators one signals pipeline needs. A sector sweep runs
+    // one pipeline per symbol; each must come from its own DI scope because a
+    // DbContext is not thread-safe.
+    private sealed record SignalsServices(
+        IMoveDetectionService Moves,
+        INarrativeService Narratives,
+        IHypeCaseStore Cases,
+        IHypeResemblanceService Resemblance);
 
     // Signal detections for every key move in the window: current-case
     // matches plus, per signal, the historical registry cases where the same
@@ -60,7 +75,7 @@ public class HypeController : ControllerBase
         var parsedDate = RequestValidation.RequireDate(date);
         HistoricalDate.Create(parsedDate);
 
-        return Ok(await BuildSignalsAsync(symbol, parsedDate, newsSource, progress: null, ct));
+        return Ok(await BuildSignalsAsync(_defaultServices, symbol, parsedDate, newsSource, progress: null, ct));
     }
 
     // Live detection stream (mirrors moves/stream): real stage events
@@ -87,7 +102,7 @@ public class HypeController : ControllerBase
 
         try
         {
-            var response = await BuildSignalsAsync(symbol, parsedDate, newsSource, progress, ct);
+            var response = await BuildSignalsAsync(_defaultServices, symbol, parsedDate, newsSource, progress, ct);
             await progress.FlushAsync();
             await SseWriter.WriteEventAsync(Response, "signals", response, ct);
         }
@@ -109,11 +124,15 @@ public class HypeController : ControllerBase
     // Sector sweep cap (Issue 10): N full pipelines per request is expensive;
     // 8 symbols keeps the sweep responsive without degrading single-symbol paths.
     private const int MaxSectorSymbols = 8;
+    // Bounded parallelism: each symbol runs its own DI scope (its own
+    // DbContext), and 4 at a time keeps provider pressure and memory sane.
+    private const int MaxSectorParallelism = 4;
 
     // Sector sweep (Issue 10): up to 8 symbols under one shared as-of cutoff,
     // each evaluated independently by the same signals pipeline — no pooled
     // verdicts, no cross-symbol scoring or ranking. Per-symbol failures
-    // degrade to error rows; one bad symbol never kills the sweep.
+    // degrade to error rows; one bad symbol never kills the sweep. Symbols run
+    // concurrently in separate scopes; the response keeps request order.
     [HttpGet("sector")]
     public async Task<ActionResult<HypeSectorResponse>> Sector(
         [FromQuery] string? symbols,
@@ -122,15 +141,29 @@ public class HypeController : ControllerBase
         CancellationToken ct)
     {
         var (parsedSymbols, parsedDate) = ParseSectorRequest(symbols, date);
-        var rows = new List<HypeSectorRowDto>();
-        foreach (var symbol in parsedSymbols)
-        {
-            ct.ThrowIfCancellationRequested();
-            rows.Add(await BuildSectorRowAsync(symbol, parsedDate, newsSource, progress: null, ct));
-        }
+        var rows = new HypeSectorRowDto[parsedSymbols.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, parsedSymbols.Count),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(parsedSymbols.Count, MaxSectorParallelism),
+                CancellationToken = ct,
+            },
+            async (index, token) =>
+            {
+                await using var scope = _scopes.CreateAsyncScope();
+                var sp = scope.ServiceProvider;
+                var services = new SignalsServices(
+                    sp.GetRequiredService<IMoveDetectionService>(),
+                    sp.GetRequiredService<INarrativeService>(),
+                    sp.GetRequiredService<IHypeCaseStore>(),
+                    sp.GetRequiredService<IHypeResemblanceService>());
+                rows[index] = await BuildSectorRowAsync(
+                    services, parsedSymbols[index], parsedDate, newsSource, progress: null, token);
+            });
         return Ok(new HypeSectorResponse(parsedDate,
             NewsSources.Normalize(newsSource ?? _newsFactory.DefaultSource),
-            rows));
+            rows.ToList()));
     }
 
     // Streaming sector sweep (same SSE pattern as signals/stream): per-symbol
@@ -167,7 +200,7 @@ public class HypeController : ControllerBase
                     }, ct),
                     _ => { });
                 pending = progress;
-                rows.Add(await BuildSectorRowAsync(symbol, parsedDate, newsSource, progress, ct));
+                rows.Add(await BuildSectorRowAsync(_defaultServices, symbol, parsedDate, newsSource, progress, ct));
                 await progress.FlushAsync();
                 pending = null;
                 await SseWriter.WriteEventAsync(Response, "row", rows[^1], ct);
@@ -216,12 +249,12 @@ public class HypeController : ControllerBase
 
     // One sector row: the full single-symbol pipeline, failure-isolated.
     private async Task<HypeSectorRowDto> BuildSectorRowAsync(
-        string symbol, DateOnly parsedDate, string? newsSource,
+        SignalsServices services, string symbol, DateOnly parsedDate, string? newsSource,
         IProgress<SnapshotProgress>? progress, CancellationToken ct)
     {
         try
         {
-            var response = await BuildSignalsAsync(symbol, parsedDate, newsSource, progress, ct);
+            var response = await BuildSignalsAsync(services, symbol, parsedDate, newsSource, progress, ct);
             if (response.Peaks.Count == 0)
             {
                 // Silent empty rows read as "not investigated". Resolve the
@@ -246,12 +279,12 @@ public class HypeController : ControllerBase
     }
 
     private async Task<HypeSignalsResponse> BuildSignalsAsync(
-        string symbol, DateOnly parsedDate, string? newsSource,
+        SignalsServices services, string symbol, DateOnly parsedDate, string? newsSource,
         IProgress<SnapshotProgress>? progress, CancellationToken ct)
     {
         var selectedNewsSource = NewsSources.Normalize(newsSource ?? _newsFactory.DefaultSource);
-        var window = await _moves.GetMoves(symbol, parsedDate, selectedNewsSource, ct, progress);
-        var topics = await _narratives.GetTopics(symbol, parsedDate, selectedNewsSource, ct, progress);
+        var window = await services.Moves.GetMoves(symbol, parsedDate, selectedNewsSource, ct, progress);
+        var topics = await services.Narratives.GetTopics(symbol, parsedDate, selectedNewsSource, ct, progress);
 
         progress?.Report(new SnapshotProgress("projecting", "started",
             $"{window.KeyMoves.Count} peaks into cases"));
@@ -262,15 +295,15 @@ public class HypeController : ControllerBase
             $"{cases.Count} cases", cases.Count));
 
         progress?.Report(new SnapshotProgress("matching", "started", "evaluating triggers"));
-        var libraryCount = await _cases.CountAsync(ct);
+        var libraryCount = await services.Cases.CountAsync(ct);
         // Indexed path: supporters come from SQL per signal. If the signal
         // index is stale (e.g. before the startup backfill), fall back to the
         // original full-registry scan so results never silently change.
-        var indexed = await _cases.SignalsIndexIsCurrentAsync(ct);
-        var library = indexed ? null : await _cases.ListAllAsync(ct);
+        var indexed = await services.Cases.SignalsIndexIsCurrentAsync(ct);
+        var library = indexed ? null : await services.Cases.ListAllAsync(ct);
         // The in-memory resemblance fallback only ever uses the first
         // MaxLibraryCases rows, so hand it exactly that bounded slice.
-        var resemblanceLibrary = await _cases.ListForMiningAsync(
+        var resemblanceLibrary = await services.Cases.ListForMiningAsync(
             HypeResemblanceService.MaxLibraryCases, ct);
         progress?.Report(new SnapshotProgress("resembling", "started",
             $"joining against {libraryCount} registry cases"));
@@ -311,7 +344,7 @@ public class HypeController : ControllerBase
                     IReadOnlyList<HypeResemblanceDto> resemblance = Array.Empty<HypeResemblanceDto>();
                     try
                     {
-                        resemblance = (await _resemblance.FindResemblingAsync(
+                        resemblance = (await services.Resemblance.FindResemblingAsync(
                                 detail, match.TriggerThreadIds, resemblanceLibrary, ct))
                             .Select(r => new HypeResemblanceDto(
                                 r.CaseId, r.Symbol, r.PeakDate, r.Similarity, r.Kind, r.NewsSource ?? ""))
@@ -344,7 +377,7 @@ public class HypeController : ControllerBase
             // against the frozen registry row for this same case id.
             // No row yet (fresh investigation) or a match → no label.
             var recomputedNote = "";
-            var frozenRow = await _cases.GetAsync(current.CompanySymbol, current.PeakDate, ct);
+            var frozenRow = await services.Cases.GetAsync(current.CompanySymbol, current.PeakDate, ct);
             if (detail is not null && frozenRow is not null)
             {
                 var frozen = HypeCaseLibrary.TryReadDetail(frozenRow);

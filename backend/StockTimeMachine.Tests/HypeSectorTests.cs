@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -37,6 +38,20 @@ public class HypeSectorTests
         Topics = new List<TopicCluster>(),
     };
 
+    private static IServiceScopeFactory Scopes(
+        IMoveDetectionService moves, INarrativeService narratives, IHypeCaseStore cases,
+        IHypeResemblanceService? resemblance = null)
+    {
+        // The sector sweep resolves one signals pipeline per symbol from its
+        // own scope; the mocks stand in for the scoped collaborators.
+        var services = new ServiceCollection();
+        services.AddSingleton(moves);
+        services.AddSingleton(narratives);
+        services.AddSingleton(cases);
+        services.AddSingleton(resemblance ?? Mock.Of<IHypeResemblanceService>());
+        return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+    }
+
     private static HypeController Sut(
         Mock<IMoveDetectionService>? moves = null,
         Mock<INarrativeService>? narratives = null,
@@ -56,6 +71,7 @@ public class HypeSectorTests
             Mock.Of<IInvestigationJobStore>(),
             Mock.Of<ICompanyDirectory>(),
             Mock.Of<INewsProviderFactory>(),
+            Scopes(moves.Object, narratives.Object, cases.Object),
             NullLogger<HypeController>.Instance);
     }
 
@@ -185,6 +201,7 @@ public class HypeSectorTests
             Mock.Of<IHypeResemblanceService>(), Mock.Of<IHypeBriefService>(),
             Mock.Of<IInvestigationJobStore>(),
             directory.Object, Mock.Of<INewsProviderFactory>(),
+            Scopes(moves.Object, narratives.Object, cases.Object),
             NullLogger<HypeController>.Instance);
 
         var result = await sut.Sector("NVDA", "2026-06-15", "gdelt", CancellationToken.None);
@@ -194,6 +211,42 @@ public class HypeSectorTests
         var row = Assert.Single(response.Rows);
         Assert.Empty(row.Peaks);
         Assert.Contains("no key moves", row.Error);
+    }
+
+    [Fact]
+    public async Task Sector_EvaluatesSymbolsConcurrently()
+    {
+        var started = 0;
+        var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var moves = new Mock<IMoveDetectionService>();
+        moves.Setup(m => m.GetMoves(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<string?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<IProgress<SnapshotProgress>?>(), It.IsAny<int?>()))
+            .Returns((string s, DateOnly _, string? __, CancellationToken ct, IProgress<SnapshotProgress>? ___, int? ____) =>
+                WaitForBothAsync(s, ct));
+
+        async Task<MovesWindow> WaitForBothAsync(string symbol, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref started) == 2)
+                bothStarted.TrySetResult();
+            // Sequential execution leaves the first symbol waiting here; the
+            // bounded wait turns that into a fast failure, not a hung test.
+            await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+            return Window(symbol, new DateOnly(2026, 6, 5));
+        }
+
+        var narratives = new Mock<INarrativeService>();
+        narratives.Setup(n => n.GetTopics(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<string?>(),
+                It.IsAny<CancellationToken>(), It.IsAny<IProgress<SnapshotProgress>?>()))
+            .ReturnsAsync((string s, DateOnly _, string? __, CancellationToken ___, IProgress<SnapshotProgress>? ____) =>
+                Topics(s));
+        var sut = Sut(moves, narratives);
+
+        var result = await sut.Sector("NVDA,MSFT", "2026-06-15", "gdelt", CancellationToken.None);
+        var response = Assert.IsType<HypeSectorResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+
+        Assert.Equal(2, response.Rows.Count);
+        Assert.All(response.Rows, r => Assert.Null(r.Error));
     }
 
     [Theory]
