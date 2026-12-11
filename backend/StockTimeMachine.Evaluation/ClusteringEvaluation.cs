@@ -589,7 +589,8 @@ public static class ClusteringEvaluation
     public sealed record StressScenario(
         ClusteringFixture Fixture,
         IReadOnlyList<float[]> CompanyBVectors,
-        IReadOnlyList<int> CompanyBTruth);
+        IReadOnlyList<int> CompanyBTruth,
+        IReadOnlyList<int> WireIndices);
 
     public static StressScenario MixedStress(ulong seed, int dimensions = 64)
     {
@@ -626,13 +627,16 @@ public static class ClusteringEvaluation
             family.Add(1);
         }
         // Syndicated narrative: five exact copies and one paraphrase (thread 3).
+        var wireIndices = new List<int>();
         var wire = MakeArticle(dimensions, c2, 0.25, null, 0, 12, rng);
         for (int i = 0; i < 5; i++)
         {
+            wireIndices.Add(vectors.Count);
             vectors.Add((float[])wire.Clone());
             thread.Add(3);
             family.Add(2);
         }
+        wireIndices.Add(vectors.Count);
         vectors.Add(MakeArticle(dimensions, c2, 0.30, null, 0, 12, rng));
         thread.Add(3);
         family.Add(2);
@@ -676,7 +680,7 @@ public static class ClusteringEvaluation
                 bVectors.Add(MakeArticle(dimensions, bCenters[k], 0.40, null, 0, 12, rng));
                 bTruth.Add(k);
             }
-        return new StressScenario(fixture, bVectors, bTruth);
+        return new StressScenario(fixture, bVectors, bTruth, wireIndices);
     }
 
     // ---------------------------------------------------------------------
@@ -898,16 +902,8 @@ public static class ClusteringEvaluation
                 var b = ToSet("B", scenario.CompanyBVectors, scenario.CompanyBTruth);
 
                 var bbm = new BidirectionalBestMatchMechanism();
-                var dupVectors = fixture.Vectors.ToList();
-                var dupLabels = labels.ToList();
-                var syndicated = Enumerable.Range(0, labels.Length).Where(i => labels[i] == labels[3]).ToList();
-                for (int copy = 0; copy < 3; copy++)
-                    foreach (var i in syndicated)
-                    {
-                        dupVectors.Add(fixture.Vectors[i]);
-                        dupLabels.Add(labels[i]);
-                    }
-                var aDup = ToSet("A-dup", dupVectors, dupLabels.ToArray());
+                var (dupVectors, dupLabels) = DuplicateArticles(fixture.Vectors, labels, scenario.WireIndices, copies: 3);
+                var aDup = ToSet("A-dup", dupVectors, dupLabels);
                 runs.Add((
                     labels.Where(l => l >= 0).Distinct().Count(),
                     LargestShare(labels),
@@ -928,6 +924,23 @@ public static class ClusteringEvaluation
                 Median(runs.Select(r => r.Dup).ToList())));
         }
         return rows;
+    }
+
+    // Appends `copies` extra copies of the listed articles, preserving each
+    // article's own label. Used to expose how duplicate mass (syndicated
+    // copies) moves downstream weights without touching the clustering rule.
+    public static (List<float[]> Vectors, int[] Labels) DuplicateArticles(
+        IReadOnlyList<float[]> vectors, IReadOnlyList<int> labels, IReadOnlyList<int> indices, int copies)
+    {
+        var extendedVectors = vectors.ToList();
+        var extendedLabels = labels.ToList();
+        for (int copy = 0; copy < copies; copy++)
+            foreach (var index in indices)
+            {
+                extendedVectors.Add(vectors[index]);
+                extendedLabels.Add(labels[index]);
+            }
+        return (extendedVectors, extendedLabels.ToArray());
     }
 
     private static NarrativeSet ToSet(string label, IReadOnlyList<float[]> vectors, IReadOnlyList<int> labels)

@@ -143,6 +143,34 @@ public class ClusteringHarnessTests
     }
 
     [Fact]
+    public void DuplicateArticles_TargetsTheSyndicatedWire_NotTheBroadFamily()
+    {
+        var scenario = ClusteringEvaluation.MixedStress(7);
+        var truth = scenario.Fixture.ThreadLabels;
+
+        // The wire narrative is thread 3: six articles at indices 18-23.
+        // The broad family main thread (0) is indices 0-9 and must not be the
+        // duplicate source (the reviewed defect duplicated labels[3]).
+        Assert.Equal(6, scenario.WireIndices.Count);
+        Assert.All(scenario.WireIndices, i => Assert.Equal(3, truth[i]));
+        Assert.DoesNotContain(scenario.WireIndices, i => truth[i] == 0);
+
+        var (vectors, labels) = ClusteringEvaluation.DuplicateArticles(
+            scenario.Fixture.Vectors, truth, scenario.WireIndices, copies: 3);
+
+        Assert.Equal(scenario.Fixture.Vectors.Count + 3 * scenario.WireIndices.Count, vectors.Count);
+        Assert.Equal(vectors.Count, labels.Length);
+        for (int copy = 0; copy < 3; copy++)
+            for (int k = 0; k < scenario.WireIndices.Count; k++)
+            {
+                var appended = scenario.Fixture.Vectors.Count + copy * scenario.WireIndices.Count + k;
+                var source = scenario.WireIndices[k];
+                Assert.Equal(scenario.Fixture.Vectors[source], vectors[appended]);
+                Assert.Equal(truth[source], labels[appended]);
+            }
+    }
+
+    [Fact]
     public void Run_IsDeterministic_AndReportsEveryScenario()
     {
         var one = ClusteringEvaluation.Run(seed: 123, dimensions: 16, seeds: 2);
