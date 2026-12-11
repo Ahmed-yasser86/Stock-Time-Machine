@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace StockTimeMachine;
 
@@ -18,6 +19,7 @@ public class NarrativeService : INarrativeService
     private readonly IArticleContentClient _bodies;
     private readonly ICompanyDirectory _directory;
     private readonly IRelevanceService _relevance;
+    private readonly EmbeddingCache _embeddings;
     private readonly ILogger<NarrativeService> _logger;
 
     public NarrativeService(
@@ -27,7 +29,8 @@ public class NarrativeService : INarrativeService
         IArticleContentClient bodies,
         ICompanyDirectory directory,
         IRelevanceService relevance,
-        ILogger<NarrativeService> logger)
+        ILogger<NarrativeService> logger,
+        EmbeddingCache? embeddings = null)
     {
         _news = news;
         _aiCache = aiCache;
@@ -36,6 +39,7 @@ public class NarrativeService : INarrativeService
         _directory = directory;
         _relevance = relevance;
         _logger = logger;
+        _embeddings = embeddings ?? new EmbeddingCache(aiCache, gemini, NullLogger<EmbeddingCache>.Instance);
     }
 
     public async Task<NarrativeTopicsResult> GetTopics(string symbol, DateOnly asOfDate, string? newsSource, CancellationToken ct = default, IProgress<SnapshotProgress>? progress = null)
@@ -277,7 +281,7 @@ public class NarrativeService : INarrativeService
             var docs = articles.Take(TopicClustering.MaxArticles).ToList();
             progress?.Report(new SnapshotProgress("embedding", "started",
                 $"0 of {docs.Count} articles embedded"));
-            var vectors = await EmbedCached(docs,
+            var vectors = await _embeddings.GetOrEmbedAsync(docs,
                 (done, total) => progress?.Report(new SnapshotProgress("embedding", "started",
                     $"{done} of {total} articles embedded")), ct);
             var mergeSimilarities = new List<double>();
@@ -323,79 +327,6 @@ public class NarrativeService : INarrativeService
             _logger.LogWarning(ex, "AI narrative path failed; falling back to TF-IDF");
             return false;
         }
-    }
-
-    // Read-through vector cache: repeat views reuse stored vectors instead of
-    // re-spending quota. Keyed by article id + embedding model, so a model
-    // change cleanly misses instead of mixing vector spaces. A corrupt cached
-    // row is treated as a miss, never fatal.
-    private async Task<IReadOnlyList<float[]>> EmbedCached(
-        List<NewsArticle> docs, Action<int, int>? onProgress, CancellationToken ct)
-    {
-        var model = _gemini.EmbeddingModel;
-        var vectors = new float[docs.Count][];
-        var missingIdx = new List<int>();
-        int done = 0;
-        // One key-set read for the whole document set (was one round-trip each).
-        IReadOnlyDictionary<string, ArticleEmbedding> cached;
-        try
-        {
-            cached = await _aiCache.GetEmbeddings(docs.Select(d => d.Id), model, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Embedding cache read failed; treating the set as uncached");
-            cached = new Dictionary<string, ArticleEmbedding>(StringComparer.Ordinal);
-        }
-        for (int i = 0; i < docs.Count; i++)
-        {
-            float[]? hit = null;
-            if (cached.TryGetValue(docs[i].Id, out var row))
-            {
-                try
-                {
-                    hit = System.Text.Json.JsonSerializer.Deserialize<float[]>(row.VectorJson);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Cached embedding unreadable for {Article}; re-embedding", docs[i].Id);
-                }
-            }
-            if (hit is { Length: > 0 })
-            {
-                vectors[i] = hit;
-                onProgress?.Invoke(++done, docs.Count);
-            }
-            else
-            {
-                missingIdx.Add(i);
-            }
-        }
-        if (missingIdx.Count > 0)
-        {
-            var fresh = await _gemini.EmbedAsync(
-                missingIdx.Select(i => $"{docs[i].Title} {docs[i].Description}").ToList(), ct);
-            onProgress?.Invoke(docs.Count, docs.Count);
-            for (int k = 0; k < missingIdx.Count; k++)
-                vectors[missingIdx[k]] = fresh[k];
-            try
-            {
-                await _aiCache.StoreEmbeddings(missingIdx.Select((idx, k) => new ArticleEmbedding
-                {
-                    ArticleId = docs[idx].Id,
-                    Model = model,
-                    VectorJson = System.Text.Json.JsonSerializer.Serialize(fresh[k]),
-                    CachedAt = DateTime.UtcNow,
-                }), ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Embedding cache store failed for the fresh batch");
-            }
-            _logger.LogInformation("Embedded {Fresh}/{Total} articles ({Model}); rest served from cache",
-                missingIdx.Count, docs.Count, model);
-        }
-        return vectors;
     }
 
     // Semantic relevance annotation (read-only w.r.t. clustering): each
@@ -631,7 +562,7 @@ public class NarrativeService : INarrativeService
                     .Take(MaxDocsPerSymbol).ToList();
                 if (docs.Count == 0)
                     return empty;
-                var vectors = await EmbedCached(docs, null, ct);
+                var vectors = await _embeddings.GetOrEmbedAsync(docs, null, ct);
                 perSymbol.Add((symbol, docs, vectors));
             }
             var (aSym, aDocs, aVec) = perSymbol[0];

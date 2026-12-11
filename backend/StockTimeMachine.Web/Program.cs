@@ -209,6 +209,7 @@ builder.Services.AddScoped<IFinancialSentimentAnalyzer>(sp =>
         sp.GetRequiredService<ILogger<FinBertSentimentAnalyzer>>(),
         sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
+builder.Services.AddScoped<EmbeddingCache>();
 builder.Services.AddScoped<IRelevanceService, RelevanceService>();
 builder.Services.AddScoped<IInvestigationJobStore, InvestigationJobStore>();
 // Hype registry: case library backing signal mining. Scoped like the other
