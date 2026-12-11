@@ -28,7 +28,7 @@ public class QdrantVectorStore : IVectorStore
 
     private readonly QdrantClient? _client;
     private readonly ILogger<QdrantVectorStore> _logger;
-    private bool _ensured;
+    private readonly AsyncOnce _ensure = new();
 
     public QdrantVectorStore(IConfiguration config, ILogger<QdrantVectorStore> logger)
     {
@@ -263,10 +263,12 @@ public class QdrantVectorStore : IVectorStore
 
     private async Task EnsureCollectionAsync(CancellationToken ct)
     {
-        if (_ensured || _client is null)
+        if (_client is null)
             return;
-        await EnsureCollectionAsync(CollectionName, (ulong)VectorSize, ct);
-        _ensured = true;
+        // ARCH-007: one concurrent-safe initialization; a failed attempt is
+        // retried by the next caller rather than cached.
+        await _ensure.RunAsync(
+            token => EnsureCollectionAsync(CollectionName, (ulong)VectorSize, token), ct);
     }
 
     private async Task EnsureCollectionAsync(string collection, ulong size, CancellationToken ct)
