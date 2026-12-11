@@ -317,7 +317,7 @@ public class HypeController : ControllerBase
                 foreach (var match in HypeSignals.Evaluate(detail))
                 {
                     var supporting = indexed
-                        ? await SupportingFromIndexAsync(match.SignalId, move.Date, current.Id, ct)
+                        ? await SupportingFromIndexAsync(services.Cases, match.SignalId, move.Date, current.Id, ct)
                         : HypeSupport.FindSupportingCases(library!, match.SignalId, current.Id, move.Date, _logger);
                     var supporters = supporting
                         .Select(s => new HypeCaseRefDto(
@@ -406,12 +406,14 @@ public class HypeController : ControllerBase
 
     // Index-backed supporter search: the signal index bounds the read to cases
     // that actually fired this signal, no later than the explained peak.
-    // Unreadable rows are skipped exactly as the full-scan path does.
+    // Unreadable rows are skipped exactly as the full-scan path does. The store
+    // comes from the caller's scope: a sector sweep runs several pipelines at
+    // once and a DbContext must never be shared across them.
     private async Task<List<(HypeCase Row, HypeCaseDetail Detail)>> SupportingFromIndexAsync(
-        string signalId, DateOnly peakDate, string excludeId, CancellationToken ct)
+        IHypeCaseStore cases, string signalId, DateOnly peakDate, string excludeId, CancellationToken ct)
     {
         var result = new List<(HypeCase Row, HypeCaseDetail Detail)>();
-        foreach (var row in await _cases.ListBySignalAsync(signalId, peakDate, excludeId, ct))
+        foreach (var row in await cases.ListBySignalAsync(signalId, peakDate, excludeId, ct))
         {
             var detail = HypeCaseLibrary.TryReadDetail(row);
             if (detail is null)

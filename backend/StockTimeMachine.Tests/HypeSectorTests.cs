@@ -16,13 +16,13 @@ public class HypeSectorTests
 {
     private static readonly DateOnly Date = new(2026, 6, 15);
 
-    private static MovesWindow Window(string symbol, DateOnly peak) => new()
+    private static MovesWindow Window(string symbol, DateOnly peak, string sentiment = SentimentDivergence.Unknown) => new()
     {
         CompanySymbol = symbol,
         DecisionDate = Date,
         NewsSource = NewsSources.Gdelt,
         Summary = new WindowSummary { TradingDays = 100, SufficientHistory = true },
-        KeyMoves = new List<KeyMove> { new() { Date = peak } },
+        KeyMoves = new List<KeyMove> { new() { Date = peak, SentimentDirection = sentiment } },
         Regimes = new Dictionary<string, string>(),
         EvidenceByDate = new Dictionary<string, MoveEvidence>
         {
@@ -40,14 +40,18 @@ public class HypeSectorTests
 
     private static IServiceScopeFactory Scopes(
         IMoveDetectionService moves, INarrativeService narratives, IHypeCaseStore cases,
-        IHypeResemblanceService? resemblance = null)
+        IHypeResemblanceService? resemblance = null,
+        Func<IHypeCaseStore>? casesPerScope = null)
     {
         // The sector sweep resolves one signals pipeline per symbol from its
         // own scope; the mocks stand in for the scoped collaborators.
         var services = new ServiceCollection();
         services.AddSingleton(moves);
         services.AddSingleton(narratives);
-        services.AddSingleton(cases);
+        if (casesPerScope is null)
+            services.AddSingleton(cases);
+        else
+            services.AddScoped(_ => casesPerScope());
         services.AddSingleton(resemblance ?? Mock.Of<IHypeResemblanceService>());
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
@@ -55,7 +59,9 @@ public class HypeSectorTests
     private static HypeController Sut(
         Mock<IMoveDetectionService>? moves = null,
         Mock<INarrativeService>? narratives = null,
-        Mock<IHypeCaseStore>? cases = null)
+        Mock<IHypeCaseStore>? cases = null,
+        IHypeResemblanceService? resemblance = null,
+        Func<IHypeCaseStore>? casesPerScope = null)
     {
         moves ??= new Mock<IMoveDetectionService>();
         narratives ??= new Mock<INarrativeService>();
@@ -66,12 +72,12 @@ public class HypeSectorTests
             moves.Object,
             narratives.Object,
             cases.Object,
-            Mock.Of<IHypeResemblanceService>(),
+            resemblance ?? Mock.Of<IHypeResemblanceService>(),
             Mock.Of<IHypeBriefService>(),
             Mock.Of<IInvestigationJobStore>(),
             Mock.Of<ICompanyDirectory>(),
             Mock.Of<INewsProviderFactory>(),
-            Scopes(moves.Object, narratives.Object, cases.Object),
+            Scopes(moves.Object, narratives.Object, cases.Object, resemblance, casesPerScope),
             NullLogger<HypeController>.Instance);
     }
 
@@ -214,7 +220,7 @@ public class HypeSectorTests
     }
 
     [Fact]
-    public async Task Sector_EvaluatesSymbolsConcurrently()
+    public async Task Sector_EvaluatesSymbolsConcurrently_OnIndexedPath_WithPerSymbolStores()
     {
         var started = 0;
         var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -231,7 +237,8 @@ public class HypeSectorTests
             // Sequential execution leaves the first symbol waiting here; the
             // bounded wait turns that into a fast failure, not a hung test.
             await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
-            return Window(symbol, new DateOnly(2026, 6, 5));
+            // One signal fires (sentiment-split) so the indexed supporter path runs.
+            return Window(symbol, new DateOnly(2026, 6, 5), SentimentDivergence.Disagree);
         }
 
         var narratives = new Mock<INarrativeService>();
@@ -239,7 +246,35 @@ public class HypeSectorTests
                 It.IsAny<CancellationToken>(), It.IsAny<IProgress<SnapshotProgress>?>()))
             .ReturnsAsync((string s, DateOnly _, string? __, CancellationToken ___, IProgress<SnapshotProgress>? ____) =>
                 Topics(s));
-        var sut = Sut(moves, narratives);
+
+        var perScopeIndexReads = 0;
+        IHypeCaseStore NewScopeStore()
+        {
+            var store = new Mock<IHypeCaseStore>();
+            store.Setup(c => c.SignalsIndexIsCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            store.Setup(c => c.ListBySignalAsync(It.IsAny<string>(), It.IsAny<DateOnly>(),
+                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback(() => Interlocked.Increment(ref perScopeIndexReads))
+                .ReturnsAsync(new List<HypeCase>());
+            store.Setup(c => c.ListForMiningAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<HypeCase>());
+            store.Setup(c => c.GetAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((HypeCase?)null);
+            return store.Object;
+        }
+
+        // The controller's own request-scoped store is off-limits on the
+        // concurrent path: touching it from several symbols at once is the bug.
+        var sharedCases = new Mock<IHypeCaseStore>();
+        sharedCases.Setup(c => c.SignalsIndexIsCurrentAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        sharedCases.Setup(c => c.ListBySignalAsync(It.IsAny<string>(), It.IsAny<DateOnly>(),
+                It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("request-scoped store used on the concurrent path"));
+        var resemblance = new Mock<IHypeResemblanceService>();
+        resemblance.Setup(r => r.FindResemblingAsync(It.IsAny<HypeCaseDetail>(), It.IsAny<IReadOnlyList<string>>(),
+                It.IsAny<IReadOnlyList<HypeCase>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<HypeCaseResemblance>());
+        var sut = Sut(moves, narratives, sharedCases, resemblance.Object, NewScopeStore);
 
         var result = await sut.Sector("NVDA,MSFT", "2026-06-15", "gdelt", CancellationToken.None);
         var response = Assert.IsType<HypeSectorResponse>(
@@ -247,6 +282,10 @@ public class HypeSectorTests
 
         Assert.Equal(2, response.Rows.Count);
         Assert.All(response.Rows, r => Assert.Null(r.Error));
+        // Each symbol read supporters from its own scope's store.
+        Assert.Equal(2, perScopeIndexReads);
+        sharedCases.Verify(c => c.ListBySignalAsync(It.IsAny<string>(), It.IsAny<DateOnly>(),
+            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
