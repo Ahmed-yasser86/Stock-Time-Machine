@@ -14,6 +14,19 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Contains("--clustering", StringComparer.Ordinal))
+        {
+            var clusteringOut = args
+                .Where(a => a.StartsWith("--out=", StringComparison.Ordinal))
+                .Select(a => a[6..])
+                .FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "clustering-evaluation.json");
+            var clustering = ClusteringEvaluation.Run();
+            File.WriteAllText(clusteringOut, JsonSerializer.Serialize(clustering, new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(ClusteringEvaluation.Summary(clustering));
+            Console.WriteLine($"report: {clusteringOut}");
+            return 0;
+        }
+
         var positional = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         var flags = args.Where(a => a.StartsWith("--", StringComparison.Ordinal))
             .Select(a => a[2..].Split('=', 2))
