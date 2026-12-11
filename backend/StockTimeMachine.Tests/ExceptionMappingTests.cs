@@ -5,7 +5,7 @@ using StockTimeMachine.Web.Middleware;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-011: one exception vocabulary with an explicit HTTP mapping.
+// One exception vocabulary with an explicit HTTP mapping.
 public class ExceptionMappingTests
 {
     [Fact]

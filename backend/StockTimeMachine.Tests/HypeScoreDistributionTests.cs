@@ -3,7 +3,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-003: the case-stats distribution math lives in HypeSupport, not the
+// The case-stats distribution math lives in HypeSupport, not the
 // controller, so it is testable without HTTP or a vector store.
 public class HypeScoreDistributionTests
 {

@@ -4,7 +4,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-014: the directory consumes a source port instead of reading the
+// The directory consumes a source port instead of reading the
 // filesystem itself, so its behavior is testable without files on disk.
 public class CompanyDirectorySourceTests
 {

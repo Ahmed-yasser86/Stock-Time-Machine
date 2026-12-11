@@ -5,7 +5,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-001: the dependency rule must be structural, not documentation.
+// The dependency rule must be structural, not documentation.
 // The layers share one assembly and one flat namespace, so layer membership is
 // read from the source tree and cross-layer references are matched by the type
 // names each layer declares. A deliberate Domain -> Infrastructure reference
@@ -98,7 +98,7 @@ public class LayerArchitectureTests
         var domain = DeclaredTypes(Path.Combine(CoreRoot, "Domain"));
         var application = DeclaredTypes(Path.Combine(CoreRoot, "Application"));
 
-        // ARCH-004 (pending merge): HistoricalSnapshot defaults NewsSource from
+        // Known pending item: HistoricalSnapshot defaults NewsSource from
         // NewsSources, and its NewsRelevance property name collides with the
         // Application helper. Both are known and must not grow.
         AssertNoReferences(

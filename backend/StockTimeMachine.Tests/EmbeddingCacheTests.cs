@@ -6,7 +6,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-002: the read-through embedding cache is its own unit. These tests pin
+// The read-through embedding cache is its own unit. These tests pin
 // cache-hit reuse, miss embed+store, corrupt rows and cache read failures.
 public class EmbeddingCacheTests
 {

@@ -3,7 +3,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-007: lazy initialization must be safe under concurrent callers.
+// Lazy initialization must be safe under concurrent callers.
 public class AsyncOnceTests
 {
     [Fact]

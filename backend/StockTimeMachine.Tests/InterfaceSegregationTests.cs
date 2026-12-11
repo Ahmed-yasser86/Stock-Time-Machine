@@ -3,7 +3,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// ARCH-008: vector-store consumers depend on the narrow port they use, not the
+// Vector-store consumers depend on the narrow port they use, not the
 // composite. Pure structural guard (no behavior change) alongside HypeTests.
 public class InterfaceSegregationTests
 {

@@ -55,7 +55,7 @@ public class SharedRateLimitTests
         Assert.Equal(2, share.SpacingCalls);
     }
 
-    // ARCH-005: the shared budget is supplied by the composition root, not
+    // The shared budget is supplied by the composition root, not
     // constructed by the Application-layer registry (no Application →
     // Infrastructure edge for RedisRateLimitShare).
     [Fact]

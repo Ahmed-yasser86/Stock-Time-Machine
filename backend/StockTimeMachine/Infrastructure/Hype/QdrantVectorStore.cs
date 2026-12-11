@@ -265,7 +265,7 @@ public class QdrantVectorStore : IVectorStore
     {
         if (_client is null)
             return;
-        // ARCH-007: one concurrent-safe initialization; a failed attempt is
+        // One concurrent-safe initialization; a failed attempt is
         // retried by the next caller rather than cached.
         await _ensure.RunAsync(
             token => EnsureCollectionAsync(CollectionName, (ulong)VectorSize, token), ct);
