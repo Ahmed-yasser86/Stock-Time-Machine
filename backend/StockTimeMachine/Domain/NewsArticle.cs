@@ -14,7 +14,7 @@ public class NewsArticle
         set
         {
             _source = value;
-            SourceKey = NewsSources.KeyFor(value);
+            SourceKey = NewsSourceKey.For(value);
         }
     }
     // Normalized provider key, persisted and indexed so source filters are

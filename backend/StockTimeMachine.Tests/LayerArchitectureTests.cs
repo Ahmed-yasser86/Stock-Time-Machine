@@ -98,12 +98,11 @@ public class LayerArchitectureTests
         var domain = DeclaredTypes(Path.Combine(CoreRoot, "Domain"));
         var application = DeclaredTypes(Path.Combine(CoreRoot, "Application"));
 
-        // Known pending item: HistoricalSnapshot defaults NewsSource from
-        // NewsSources, and its NewsRelevance property name collides with the
-        // Application helper. Both are known and must not grow.
+        // Known pending item: HistoricalSnapshot's NewsRelevance property
+        // name collides with the Application helper. It is known and must not
+        // grow.
         AssertNoReferences(
             Path.Combine(CoreRoot, "Domain"), domain, application, "Domain -> Application",
-            ("HistoricalSnapshot.cs", "NewsSources"),
             ("HistoricalSnapshot.cs", "NewsRelevance"));
     }
 

@@ -7,16 +7,11 @@ namespace StockTimeMachine;
 // Cloud API (which requires Gdelt:ApiKey and fails loudly without it).
 public static class NewsSources
 {
-    public static class SourceKeys
-    {
-        public const string Other = "other";
-        public const string Unknown = "unknown";
-    }
-
-    public const string Gdelt = "gdelt";
-    public const string GdeltCloud = "gdelt-cloud";
-    public const string AlphaVantage = "alphavantage";
-    public const string MarketAux = "marketaux";
+    // The storage keys are domain vocabulary (see NewsSourceKey).
+    public const string Gdelt = NewsSourceKey.Gdelt;
+    public const string GdeltCloud = NewsSourceKey.GdeltCloud;
+    public const string AlphaVantage = NewsSourceKey.AlphaVantage;
+    public const string MarketAux = NewsSourceKey.MarketAux;
 
     public static string Normalize(string? source)
     {
@@ -29,23 +24,9 @@ public static class NewsSources
         return Gdelt;
     }
 
-    // Provider label -> stable key. Unlike Normalize, an unknown label stays
-    // "other" instead of being silently treated as GDELT. Cloud is matched
-    // before plain GDELT because its label contains both words.
-    public static string KeyFor(string? source)
-    {
-        if (string.IsNullOrWhiteSpace(source))
-            return SourceKeys.Other;
-        if (source.Contains("GDELT Cloud", StringComparison.OrdinalIgnoreCase))
-            return GdeltCloud;
-        if (source.Contains("Alpha Vantage", StringComparison.OrdinalIgnoreCase))
-            return AlphaVantage;
-        if (source.Contains("MarketAux", StringComparison.OrdinalIgnoreCase))
-            return MarketAux;
-        if (source.Contains("GDELT", StringComparison.OrdinalIgnoreCase))
-            return Gdelt;
-        return SourceKeys.Other;
-    }
+    // Provider label -> stable key (domain mapping). Unlike Normalize, an
+    // unknown label stays "other" instead of being silently treated as GDELT.
+    public static string KeyFor(string? source) => NewsSourceKey.For(source);
 
     public static string DisplayName(string? source) =>
         Normalize(source) == AlphaVantage ? "Alpha Vantage"

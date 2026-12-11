@@ -11,7 +11,7 @@ public class HistoricalSnapshot
     // markets were closed on the selected date (weekend/holiday).
     public DateOnly? PriceDate { get; set; }
     // News source that produced RecentNews: "gdelt" or "alphavantage". Never mixed.
-    public string NewsSource { get; set; } = NewsSources.Gdelt;
+    public string NewsSource { get; set; } = NewsSourceKey.Gdelt;
     public decimal Price { get; set; }
     public decimal Open { get; set; }
     public decimal High { get; set; }
