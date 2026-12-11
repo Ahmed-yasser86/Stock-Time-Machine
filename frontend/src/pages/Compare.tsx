@@ -200,7 +200,17 @@ function PairMembers({ label, members }: { label: string; members: CrossThreadAr
   );
 }
 
-function PairCard({ pair: p, date, newsSource }: { pair: CrossThreadPair; date: string; newsSource: NewsSource }) {
+function PairCard({
+  pair: p,
+  date,
+  newsSource,
+  testedPairs,
+}: {
+  pair: CrossThreadPair;
+  date: string;
+  newsSource: NewsSource;
+  testedPairs: number;
+}) {
   const fmtCoh = (c: number | null) => (c === null || c === undefined ? 'n/a (singleton)' : c.toFixed(3));
   return (
     <li className="rounded-lg border border-border p-3 text-sm">
@@ -208,17 +218,18 @@ function PairCard({ pair: p, date, newsSource }: { pair: CrossThreadPair; date: 
         <Badge variant="secondary" className="font-mono tabular">
           {p.similarity.toFixed(3)}
         </Badge>
-        <span className="text-xs text-fg-dim">max-pair cosine (discovery score) — verify, don&apos;t trust</span>
+        <span className="text-xs text-fg-dim">max-pair cosine (0–1, discovery score) — verify, don&apos;t trust</span>
       </p>
       <p className="mt-1 text-xs text-fg-dim">
         thread cohesion {fmtCoh(p.cohesionA)} · {fmtCoh(p.cohesionB)} · cross-thread mean {p.meanSimilarity.toFixed(3)}
         {p.sharedTerms.length > 0 ? ` · shared terms: ${p.sharedTerms.join(', ')}` : ' · no shared label terms'}
       </p>
       <p className="mt-1 text-xs text-fg-dim">
-        multiplicity: raw p {p.pValue.toExponential(2)} · BH-adjusted {p.adjustedPValue.toExponential(2)} ·{' '}
+        multiplicity: raw p {p.pValue.toExponential(2)} · Benjamini–Hochberg adjusted{' '}
+        {p.adjustedPValue.toExponential(2)} ·{' '}
         {p.significant
-          ? 'significant at q=0.05 (FDR over the reported pairs, not this pair alone)'
-          : 'not significant at q=0.05'}
+          ? `significant at q=0.05 (false-discovery control across all ${testedPairs} tested pairs, not this pair alone)`
+          : `not significant at q=0.05 after Benjamini–Hochberg correction across all ${testedPairs} tested pairs`}
       </p>
       <div className="mt-1 flex flex-col gap-1">
         <Link
@@ -316,6 +327,14 @@ export default function Compare() {
     for (const s of series) row[s.symbol] = Number(s.points[i].value.toFixed(2));
     return row;
   }) : [];
+  // Indexed performance starts at 100 by construction. Anchor the y-axis to
+  // that baseline (plus padding) instead of letting auto-domain crop the
+  // shared start away and magnify small differences.
+  const indexedValues = rows.flatMap((row) => series.map((s) => Number(row[s.symbol])));
+  const indexedMin = indexedValues.length > 0 ? Math.min(100, ...indexedValues) : 100;
+  const indexedMax = indexedValues.length > 0 ? Math.max(100, ...indexedValues) : 100;
+  const indexedPad = (indexedMax - indexedMin) * 0.05 || 1;
+  const indexedDomain: [number, number] = [indexedMin - indexedPad, indexedMax + indexedPad];
 
   // Shared move dates: same calendar day in ≥2 picks' top-5. Co-occurrence is
   // observation, never joint causation — each move keeps its own evidence.
@@ -343,6 +362,12 @@ export default function Compare() {
     }
     return agree / commonDates.length;
   })();
+  // Missing labels count as disagreement in the share above (a pick that
+  // cannot label a day does not agree with one that can).
+  const regimeDaysMissingLabel =
+    regimeAgreement === null
+      ? 0
+      : commonDates.filter((d) => ready.some(({ data }) => !data.regimes?.[d])).length;
 
   // Semantic thread join (primary): server-side embedding cosine across picks.
   // Lexical vocabulary groups below remain as the deterministic fallback view
@@ -505,15 +530,23 @@ export default function Compare() {
                       </AlertDescription>
                     </Alert>
                   ) : (
-                  <div className="h-80" role="img" aria-label={`Indexed closes for ${picks.join(', ')}`}>
+                  <div
+                    className="h-80"
+                    role="img"
+                    aria-label={`Indexed closes for ${picks.join(', ')}, each indexed to 100 on ${commonDates[0]}, through ${commonDates[commonDates.length - 1]}`}
+                  >
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
                         <XAxis dataKey="date" tickFormatter={(d: string) => fmtDate(d)} minTickGap={48} tick={{ fontSize: 11 }} />
-                        <YAxis tick={{ fontSize: 11 }} domain={['auto', 'auto']} />
+                        <YAxis
+                          tick={{ fontSize: 11 }}
+                          domain={indexedDomain}
+                          tickFormatter={(v: number) => v.toFixed(0)}
+                        />
                         <Tooltip
                           labelFormatter={(d) => fmtDate(String(d))}
-                          formatter={(v, name) => [`${Number(v).toFixed(2)}`, name]}
+                          formatter={(v, name) => [`${Number(v).toFixed(2)} (index, start = 100)`, name]}
                         />
                         <Legend />
                         {series.map((s) => (
@@ -528,10 +561,20 @@ export default function Compare() {
                           />
                         ))}
                         <ReferenceLine
+                          y={100}
+                          stroke="var(--color-fg-dim)"
+                          strokeDasharray="4 3"
+                          label={{ value: 'start = 100', fill: 'var(--color-fg-dim)', fontSize: 11, position: 'insideBottomLeft' }}
+                        />
+                        <ReferenceLine
                           x={commonDates[commonDates.length - 1]}
                           stroke="var(--color-temporal)"
                           strokeWidth={2}
-                          label={{ value: 'decision', fill: 'var(--color-temporal)', fontSize: 11 }}
+                          label={{
+                            value: commonDates[commonDates.length - 1] === date ? 'decision' : 'last shared day',
+                            fill: 'var(--color-temporal)',
+                            fontSize: 11,
+                          }}
                         />
                       </LineChart>
                     </ResponsiveContainer>
@@ -548,7 +591,8 @@ export default function Compare() {
                   </div>
                   <p className="text-xs text-fg-dim">
                     Each row summarizes that pick's own window (up to 100 trading days, deterministic, same engine as
-                    Lens) — not necessarily the shared period in the chart above.
+                    Lens) — not necessarily the shared period in the chart above. Return uses raw closes;
+                    splits and dividends are not adjusted.
                   </p>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
@@ -616,9 +660,11 @@ export default function Compare() {
                         <li key={d} className="rounded-lg border border-border p-3 text-sm">
                           <p className="flex flex-wrap items-center gap-2 font-medium">
                             {fmtDate(d)}
-                            {new Set(items.map((x) => Math.sign(x.move.dailyReturnPct))).size > 1 && (
-                              <Badge variant="outline">directions differ</Badge>
-                            )}
+                            {new Set(
+                              items
+                                .map((x) => Math.sign(x.move.dailyReturnPct))
+                                .filter((sign) => sign !== 0),
+                            ).size > 1 && <Badge variant="outline">directions differ</Badge>}
                           </p>
                           <div className="mt-1 flex flex-wrap gap-2">
                             {items.map(({ symbol, move }, j) => (
@@ -655,12 +701,16 @@ export default function Compare() {
                       <strong className="font-mono tabular">
                         {(regimeAgreement * 100).toFixed(0)}%
                       </strong>{' '}
-                      of {commonDates.length} shared trading days. Descriptive overlap of realized
-                      volatility — not a signal, and window-relative per pick.
+                      of {commonDates.length} shared trading days
+                      {regimeDaysMissingLabel > 0
+                        ? ` (${regimeDaysMissingLabel} day(s) where a pick has no regime label count as disagreement)`
+                        : ''}
+                      . Descriptive overlap of realized volatility — not a signal, and
+                      window-relative per pick.
                     </p>
                     <div
                       role="img"
-                      aria-label={`Weekly regime dots per pick: ${ready.map(({ symbol }) => symbol).join(', ')}`}
+                      aria-label={`Regime dots every 5th shared trading day per pick: ${ready.map(({ symbol }) => symbol).join(', ')}`}
                       className="space-y-1"
                     >
                       {ready.map(({ symbol, data }, i) => (
@@ -735,7 +785,7 @@ export default function Compare() {
                       {threadGroups.related.length > 0 ? (
                         <ul className="space-y-2">
                           {threadGroups.related.map((p, i) => (
-                            <PairCard key={i} pair={p} date={date} newsSource={newsSource} />
+                            <PairCard key={i} pair={p} date={date} newsSource={newsSource} testedPairs={threadsQuery.data.testedPairs} />
                           ))}
                         </ul>
                       ) : (
@@ -755,7 +805,7 @@ export default function Compare() {
                           </p>
                           <ul className="space-y-2">
                             {threadGroups.provisional.map((p, i) => (
-                              <PairCard key={i} pair={p} date={date} newsSource={newsSource} />
+                              <PairCard key={i} pair={p} date={date} newsSource={newsSource} testedPairs={threadsQuery.data.testedPairs} />
                             ))}
                           </ul>
                         </div>
