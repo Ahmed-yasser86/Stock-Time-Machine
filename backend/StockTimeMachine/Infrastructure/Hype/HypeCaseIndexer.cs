@@ -12,7 +12,7 @@ public class HypeCaseIndexer : IHypeCaseIndexer
 {
     private readonly IAiCacheRepository _aiCache;
     private readonly IFilingRepository _filingsRepo;
-    private readonly IVectorStore _vectors;
+    private readonly IVectorWriter _vectors;
     private readonly IGeminiClient _gemini;
     private readonly IHypeFilingService _filings;
     private readonly ILogger<HypeCaseIndexer> _logger;
@@ -20,7 +20,7 @@ public class HypeCaseIndexer : IHypeCaseIndexer
     public HypeCaseIndexer(
         IAiCacheRepository aiCache,
         IFilingRepository filingsRepo,
-        IVectorStore vectors,
+        IVectorWriter vectors,
         IGeminiClient gemini,
         IHypeFilingService filings,
         ILogger<HypeCaseIndexer> logger)

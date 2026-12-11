@@ -223,7 +223,10 @@ builder.Services.AddScoped<IHypeBriefService, HypeBriefService>();
 // Hype vector store: Qdrant-backed resemblance index (reason: Qdrant
 // integration). Singleton client inside; unavailable without Qdrant:ApiKey,
 // and every consumer keeps its in-memory fallback.
-builder.Services.AddSingleton<IVectorStore, QdrantVectorStore>();
+builder.Services.AddSingleton<QdrantVectorStore>();
+builder.Services.AddSingleton<IVectorStore>(sp => sp.GetRequiredService<QdrantVectorStore>());
+builder.Services.AddSingleton<IVectorReader>(sp => sp.GetRequiredService<QdrantVectorStore>());
+builder.Services.AddSingleton<IVectorWriter>(sp => sp.GetRequiredService<QdrantVectorStore>());
 builder.Services.AddScoped<IHypeCaseIndexer, HypeCaseIndexer>();
 // Hype filings: per-filing regulatory context ingestion (reason: Issue 3 —
 // filing rows carry metadata only, so text is fetched, sized, and summarized

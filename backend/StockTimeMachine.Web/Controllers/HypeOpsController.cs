@@ -21,7 +21,7 @@ public class HypeOpsController : ControllerBase
     private readonly IHypeResemblanceService _resemblance;
     private readonly IHypeCaseIndexer _indexer;
     private readonly IHypeFilingService _filingSummaries;
-    private readonly IVectorStore _vectors;
+    private readonly IVectorReader _vectors;
     private readonly IInvestigationJobStore _jobs;
     private readonly INewsProviderFactory _newsFactory;
     private readonly IConfiguration _config;
@@ -34,7 +34,7 @@ public class HypeOpsController : ControllerBase
         IHypeResemblanceService resemblance,
         IHypeCaseIndexer indexer,
         IHypeFilingService filingSummaries,
-        IVectorStore vectors,
+        IVectorReader vectors,
         IInvestigationJobStore jobs,
         INewsProviderFactory newsFactory,
         IConfiguration config,

@@ -48,14 +48,14 @@ public class HypeResemblanceService : IHypeResemblanceService
     private readonly IAiCacheRepository _aiCache;
     private readonly IFilingRepository _filings;
     private readonly IGeminiClient _gemini;
-    private readonly IVectorStore _vectors;
+    private readonly IVectorReader _vectors;
     private readonly ILogger<HypeResemblanceService> _logger;
 
     public HypeResemblanceService(
         IAiCacheRepository aiCache,
         IFilingRepository filings,
         IGeminiClient gemini,
-        IVectorStore vectors,
+        IVectorReader vectors,
         ILogger<HypeResemblanceService> logger)
     {
         _aiCache = aiCache;

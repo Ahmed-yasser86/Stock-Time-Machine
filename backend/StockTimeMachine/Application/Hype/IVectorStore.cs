@@ -18,28 +18,40 @@ public record VectorHit(
     string Symbol,
     DateOnly PeakDate);
 
-public interface IVectorStore
+public interface IVectorAvailability
 {
     Task<bool> IsAvailableAsync(CancellationToken ct = default);
+}
+
+// Read side: health census plus the three ANN searches.
+public interface IVectorReader : IVectorAvailability
+{
     Task<(bool Reachable, ulong Points)> HealthAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<VectorHit>> SearchAsync(
+        float[] query, int limit, CancellationToken ct = default);
+    Task<IReadOnlyList<VectorHit>> SearchCasesAsync(
+        float[] query, int limit, CancellationToken ct = default);
+    Task<IReadOnlyList<VectorHit>> SearchStructuralAsync(
+        float[] query, int limit, CancellationToken ct = default);
+}
+
+// Write side: the three upserts (article, case, structural levels).
+public interface IVectorWriter : IVectorAvailability
+{
     Task<int> UpsertAsync(
         string caseId, string symbol, DateOnly peakDate,
         IReadOnlyList<(string ArticleId, float[] Vector)> vectors,
         CancellationToken ct = default);
-    Task<IReadOnlyList<VectorHit>> SearchAsync(
-        float[] query, int limit, CancellationToken ct = default);
-    // Case-level pattern points (one vector per hype case, separate
-    // collection). Same degrade-to-empty contract as article points.
     Task<int> UpsertCaseAsync(
         string caseId, string symbol, DateOnly peakDate,
         float[] vector, CancellationToken ct = default);
-    Task<IReadOnlyList<VectorHit>> SearchCasesAsync(
-        float[] query, int limit, CancellationToken ct = default);
-    // Structural-only points (Phase 4 dual-query): same cases, structural
-    // side only, separate collection. Identical contract.
     Task<int> UpsertStructuralAsync(
         string caseId, string symbol, DateOnly peakDate,
         float[] vector, CancellationToken ct = default);
-    Task<IReadOnlyList<VectorHit>> SearchStructuralAsync(
-        float[] query, int limit, CancellationToken ct = default);
+}
+
+// Composite kept for the DI registration and existing test doubles: consumers
+// depend on the narrow reader/writer port they actually use.
+public interface IVectorStore : IVectorReader, IVectorWriter
+{
 }
