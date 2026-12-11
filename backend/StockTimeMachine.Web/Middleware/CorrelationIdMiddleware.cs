@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Routing;
 
 namespace StockTimeMachine.Web.Middleware;
 
@@ -8,7 +9,8 @@ namespace StockTimeMachine.Web.Middleware;
 // caller supplied a sane token), an Activity for tracing, and request count /
 // duration metrics. Exporters (OTLP, Prometheus) are deployment wiring; the
 // instrumentation itself lives here so every environment measures the same
-// names.
+// names. Tags use the route template, never the raw path: raw paths carry
+// symbols, dates and job ids and would make metric cardinality unbounded.
 public sealed partial class CorrelationIdMiddleware
 {
     public const string HeaderName = "X-Correlation-ID";
@@ -33,7 +35,6 @@ public sealed partial class CorrelationIdMiddleware
         context.Response.Headers[HeaderName] = correlationId;
 
         using var activity = Activity.StartActivity("http.request", ActivityKind.Server);
-        activity?.SetTag("url.path", context.Request.Path.Value);
         activity?.SetTag("http.request.method", context.Request.Method);
         activity?.SetTag("correlation.id", correlationId);
 
@@ -44,18 +45,29 @@ public sealed partial class CorrelationIdMiddleware
         }
         finally
         {
+            // Routing runs inside the pipeline, so the endpoint (and its
+            // template) is only known here, after the request completed.
+            var path = RouteTemplate(context);
             var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
             var tags = new TagList
             {
                 { "http.request.method", context.Request.Method },
-                { "url.path", context.Request.Path.Value },
+                { "url.path", path },
                 { "http.response.status_code", context.Response.StatusCode },
             };
             RequestCount.Add(1, tags);
             RequestDuration.Record(elapsedMs, tags);
+            activity?.SetTag("url.path", path);
             activity?.SetTag("http.response.status_code", context.Response.StatusCode);
         }
     }
+
+    // Low-cardinality label: the matched route template ("api/.../stream/{jobId}"),
+    // or the raw path only when nothing matched (404s, static paths).
+    private static string RouteTemplate(HttpContext context) =>
+        (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText
+        ?? context.Request.Path.Value
+        ?? "";
 
     // Header injection: only a short, opaque token is echoed; anything else is
     // replaced rather than reflected into logs and responses.
