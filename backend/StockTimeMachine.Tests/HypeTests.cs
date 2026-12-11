@@ -1230,6 +1230,46 @@ public class HypeTests
     }
 
     [Fact]
+    public async Task Resemblance_CoveredCaseOutranksOneHotArticle()
+    {
+        // Current: one article. Library "one-hot" shares one near-perfect
+        // article but carries four unrelated ones; "covered" matches at 0.75
+        // with its only article. Max-pair puts one-hot first even though one
+        // hot pair says little about the case; the best-match score must put
+        // the covered case first.
+        var repo = VectorRepo(new Dictionary<string, float[]>
+        {
+            ["a"] = new float[] { 1, 0 },
+            ["hot"] = new float[] { 0.99f, 0.141f },
+            ["u1"] = new float[] { 0, 1 },
+            ["u2"] = new float[] { 0, 1 },
+            ["u3"] = new float[] { 0, 1 },
+            ["u4"] = new float[] { 0, 1 },
+            ["covered"] = new float[] { 0.75f, 0.6614f },
+        });
+        var sut = ResemblanceSut(repo, new FuncGeminiStub(_ => Array.Empty<RelevanceVerdict>()));
+        var current = ResemblanceDetail(("a", "Current article"));
+        var library = new List<HypeCase>
+        {
+            ResemblanceRow("MSFT:2026-05-01", ResemblanceDetail(("covered", "Covered article")),
+                peak: new DateOnly(2026, 5, 1), symbol: "MSFT"),
+            ResemblanceRow("MSFT:2026-05-02",
+                ResemblanceDetail(("hot", "Hot"), ("u1", "u"), ("u2", "u"), ("u3", "u"), ("u4", "u")),
+                peak: new DateOnly(2026, 5, 2), symbol: "MSFT"),
+        };
+
+        var found = await sut.FindResemblingAsync(current, new[] { "a" }, library);
+
+        Assert.Equal(new[] { "MSFT:2026-05-01", "MSFT:2026-05-02" },
+            found.Select(f => f.CaseId).ToArray());
+        // Covered case: the only pair matches at 0.75, so BBM is 0.75.
+        // One-hot case: harmonic mean of 0.99 and 0.99/5 -> about 0.33.
+        Assert.Equal(0.75, found[0].BestMatch, 3);
+        Assert.InRange(found[1].BestMatch, 0.32, 0.34);
+        Assert.True(found[1].Similarity > found[0].Similarity);
+    }
+
+    [Fact]
     public async Task Resemblance_ExcludesFuturePeaks()
     {
         // Issue 1: a highly similar case peaking after the current one is
