@@ -70,8 +70,12 @@ public class InvestigationJobRunner : IInvestigationJobRunner
             // From here the job owns the slot; the continuation is its only
             // release path (including a task that finished before registration).
             handedOff = true;
-            _ = task.ContinueWith(_ =>
+            _ = task.ContinueWith(finished =>
             {
+                // Observe the fault: a detached task's exception is otherwise
+                // swallowed, leaving no log line and no clue why the job died.
+                if (finished.Exception is not null)
+                    _logger.LogError(finished.Exception, "Investigation job {Job} pipeline task faulted", job.Id);
                 if (_running.TryRemove(job.Id, out var entry))
                     entry.Cts.Dispose();
                 _capacity.Exit();
