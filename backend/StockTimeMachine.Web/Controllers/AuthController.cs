@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using StockTimeMachine.Web.Middleware;
 
 namespace StockTimeMachine.Web.Controllers;
@@ -16,12 +15,12 @@ public class AuthController : ControllerBase
 {
     private static readonly Regex UsernameShape = new("^[a-z0-9._-]+$", RegexOptions.Compiled);
 
-    private readonly StockTimeMachineDbContext _db;
+    private readonly IAppUserStore _users;
     private readonly JwtTokenService _tokens;
 
-    public AuthController(StockTimeMachineDbContext db, JwtTokenService tokens)
+    public AuthController(IAppUserStore users, JwtTokenService tokens)
     {
-        _db = db;
+        _users = users;
         _tokens = tokens;
     }
 
@@ -33,7 +32,7 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<AuthState>> State(CancellationToken ct)
     {
-        var hasUsers = await _db.AppUsers.AnyAsync(ct);
+        var hasUsers = await _users.AnyAsync(ct);
         var name = User.Identity?.IsAuthenticated == true ? User.Identity.Name : null;
         return Ok(new AuthState(hasUsers, name is not null, name));
     }
@@ -43,7 +42,7 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<AuthResponse>> Setup([FromBody] Credentials request, CancellationToken ct)
     {
-        if (await _db.AppUsers.AnyAsync(ct))
+        if (await _users.AnyAsync(ct))
             return Conflict(new ProblemDetails { Detail = "An account already exists. Sign in instead." });
         if (Validate(request) is { } problem)
             return BadRequest(new ProblemDetails { Detail = problem });
@@ -52,8 +51,7 @@ public class AuthController : ControllerBase
             Username = Normalize(request.Username),
             PasswordHash = PasswordHasher.Hash(request.Password!),
         };
-        _db.AppUsers.Add(user);
-        await _db.SaveChangesAsync(ct);
+        await _users.AddAsync(user, ct);
         return Ok(Issue(user));
     }
 
@@ -62,7 +60,7 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<AuthResponse>> Login([FromBody] Credentials request, CancellationToken ct)
     {
         var username = Normalize(request.Username);
-        var user = await _db.AppUsers.FirstOrDefaultAsync(u => u.Username == username, ct);
+        var user = await _users.FindByUsernameAsync(username, ct);
         // Same work and same answer for unknown users and wrong passwords.
         var ok = user is not null && PasswordHasher.Verify(request.Password ?? "", user.PasswordHash);
         if (!ok)
