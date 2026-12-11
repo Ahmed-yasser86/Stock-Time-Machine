@@ -255,4 +255,9 @@ public class TimeMachineApiController : ControllerBase
                 .Select(s => new MethodologySection(s.Heading, s.Body))
                 .ToList()));
     }
+
+    // HEAD carries the same validators as GET (see ConditionalGetMiddleware)
+    // but never a body, so caches can revalidate the document cheaply.
+    [HttpHead("methodology")]
+    public ActionResult<MethodologyDoc> MethodologyHead() => Methodology();
 }

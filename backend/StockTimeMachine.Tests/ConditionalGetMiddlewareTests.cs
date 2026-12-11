@@ -103,4 +103,16 @@ public class ConditionalGetMiddlewareTests
         Assert.True(context.Response.Headers.ContainsKey("ETag"));
         Assert.Equal(0, sent.Length);
     }
+
+    // A quoted ETag may contain a comma, so splitting the If-None-Match list
+    // on commas alone would cut a legal tag in half.
+    [Theory]
+    [InlineData("\"a,b\", \"c\"", "\"a,b\"|\"c\"")]
+    [InlineData("W/\"x,y\"", "W/\"x,y\"")]
+    [InlineData("\"a\",, \"b\"", "\"a\"|\"b\"")]
+    [InlineData("*", "*")]
+    public void ParseEntityTags_QuotedCommas_StayInsideTheirTag(string header, string expected)
+    {
+        Assert.Equal(expected.Split('|'), ConditionalGetMiddleware.ParseEntityTags(header));
+    }
 }

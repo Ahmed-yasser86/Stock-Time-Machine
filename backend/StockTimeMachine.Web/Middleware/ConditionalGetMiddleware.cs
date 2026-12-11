@@ -79,9 +79,13 @@ public sealed class ConditionalGetMiddleware
             return;
         }
 
-        // HEAD gets the same headers and status as GET but never a body.
+        // HEAD gets the same headers and status as GET but never a body; the
+        // length of the representation GET would have sent is still reported.
         if (HttpMethods.IsHead(context.Request.Method))
+        {
+            context.Response.ContentLength = body.Length;
             return;
+        }
 
         await originalBody.WriteAsync(body, context.RequestAborted);
     }
@@ -89,6 +93,11 @@ public sealed class ConditionalGetMiddleware
     // RFC 9110 13.1.2: If-None-Match is a comma-separated list where quoted
     // tags may themselves contain commas, `*` matches any current
     // representation, and comparison is weak (the W/ prefix is ignored).
+    //
+    // If-Modified-Since is deliberately not handled: these documents are
+    // immutable per deployment and no Last-Modified is emitted, so a client's
+    // date has nothing honest to compare against. ETag revalidation covers
+    // the same need without inventing a timestamp.
     private static bool MatchesIfNoneMatch(HttpRequest request, string etag)
     {
         foreach (var header in request.Headers.IfNoneMatch)
@@ -106,7 +115,7 @@ public sealed class ConditionalGetMiddleware
         return false;
     }
 
-    private static IEnumerable<string> ParseEntityTags(string header)
+    internal static IEnumerable<string> ParseEntityTags(string header)
     {
         var index = 0;
         while (index < header.Length)

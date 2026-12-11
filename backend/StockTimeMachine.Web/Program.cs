@@ -388,7 +388,7 @@ app.UseAuthorization();
 // callers can occupy an SSE slot.
 app.UseMiddleware<SseConnectionLimitMiddleware>();
 
-app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
+app.MapMethods("/", new[] { "GET", "HEAD" }, () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
     .AllowAnonymous();
 app.MapGet("/health", () => Results.Ok("Healthy")).AllowAnonymous();
 // Liveness: the process answers. Never touches downstream state.
