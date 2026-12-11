@@ -5,7 +5,8 @@ namespace StockTimeMachine.Tests;
 
 // Immutable GETs (the API banner and the published methodology) may be cached
 // and revalidated; live state (health) must not be. Conditional caching is
-// opt-in per path, never a blanket header on every response.
+// opt-in per path, never a blanket header on every response, and a response
+// to a credentialed request is never marked shared-cacheable.
 public class ConditionalGetTests : IClassFixture<ApiContractTests.Factory>
 {
     private readonly ApiContractTests.Factory _factory;
@@ -24,6 +25,31 @@ public class ConditionalGetTests : IClassFixture<ApiContractTests.Factory>
     }
 
     [Fact]
+    public async Task CachedResponse_VariesOnCredentialsAndEncoding()
+    {
+        var response = await _factory.CreateClient().GetAsync("/");
+
+        var vary = response.Headers.Vary;
+        Assert.Contains("Authorization", vary);
+        Assert.Contains("Cookie", vary);
+        Assert.Contains("Accept-Encoding", vary);
+    }
+
+    [Fact]
+    public async Task Methodology_WithCredentials_IsNeverPublic()
+    {
+        var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/timemachine/methodology");
+        request.Headers.TryAddWithoutValidation("Cookie", "session=abc");
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.False(response.Headers.CacheControl?.Public);
+    }
+
+    [Fact]
     public async Task Root_MatchingIfNoneMatch_Returns304WithoutBody()
     {
         var client = _factory.CreateClient();
@@ -33,6 +59,30 @@ public class ConditionalGetTests : IClassFixture<ApiContractTests.Factory>
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/");
         request.Headers.IfNoneMatch.Add(etag!);
+        var second = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotModified, second.StatusCode);
+        Assert.Empty(await second.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("weak")]
+    [InlineData("list")]
+    [InlineData("wildcard")]
+    public async Task Root_IfNoneMatchVariants_Return304(string variant)
+    {
+        var client = _factory.CreateClient();
+        var first = await client.GetAsync("/");
+        var etag = first.Headers.ETag!.ToString();
+        var value = variant switch
+        {
+            "weak" => "W/" + etag,
+            "list" => "\"stale\", " + etag,
+            _ => "*",
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.TryAddWithoutValidation("If-None-Match", value);
         var second = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotModified, second.StatusCode);
