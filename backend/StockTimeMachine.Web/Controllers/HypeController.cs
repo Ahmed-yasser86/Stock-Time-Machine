@@ -350,7 +350,7 @@ public class HypeController : ControllerBase
                         resemblance = (await services.Resemblance.FindResemblingAsync(
                                 detail, match.TriggerThreadIds, resemblanceLibrary, ct))
                             .Select(r => new HypeResemblanceDto(
-                                r.CaseId, r.Symbol, r.PeakDate, r.Similarity, r.Kind,
+                                r.CaseId, r.Symbol, r.PeakDate, r.Similarity, r.BestMatch, r.Kind,
                                 r.NewsSource ?? "", r.EmbeddingModel ?? ""))
                             .ToList();
                     }

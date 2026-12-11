@@ -188,6 +188,33 @@ public class NarrativeBestMatchTests
     }
 
     [Fact]
+    public void SameKey_NeverMatchesItself()
+    {
+        // The same cached item on both sides proves nothing: it is excluded
+        // from the best-match search even though its cosine is 1.
+        var a = new[] { new NarrativeUnit(Axis(0), 1, "a1") };
+        var b = new[]
+        {
+            new NarrativeUnit(Axis(0), 1, "a1"),
+            new NarrativeUnit(Axis(1), 1, "b1"),
+        };
+
+        var match = NarrativeBestMatch.Compare(a, b);
+
+        Assert.Equal(0, match.Overall, 12);
+        Assert.Equal(0, match.Shared, 12);
+    }
+
+    [Fact]
+    public void DifferentKeys_SameVectorStillMatch()
+    {
+        var a = new[] { new NarrativeUnit(Axis(0), 1, "a1") };
+        var b = new[] { new NarrativeUnit(Axis(0), 1, "b1") };
+
+        Assert.Equal(1, NarrativeBestMatch.Compare(a, b).Overall, 12);
+    }
+
+    [Fact]
     public void MatchThreshold_MarksSharedMass()
     {
         var a = new[] { Unit(Axis(0)) };

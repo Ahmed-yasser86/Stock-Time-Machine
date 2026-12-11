@@ -1,7 +1,10 @@
 namespace StockTimeMachine;
 
-// "This peak resembles past peaks": max-pairwise embedding cosine between the
-// triggering threads' article vectors and each library case's thread vectors.
+// "This peak resembles past peaks": article-vector comparison between the
+// triggering threads and each library case's thread vectors. Similarity stays
+// the max-pair cosine (the discovery value shared with the ANN path, which
+// cannot express a set-to-set match); BestMatch is the bidirectional best
+// match over the complete article sets, used to rank full-set joins.
 // Recall aid only — resemblance scores assist, never trigger (see
 // HypeSignals). Cache-only vectors on both sides: no fresh embedding spend,
 // no quota; cases without cached vectors are skipped explicitly.
@@ -17,7 +20,13 @@ public record HypeCaseResemblance
     // resemblance joins the whole registry by design). Empty when the
     // vector hit has no registry row (unknown provenance, never assumed).
     public string NewsSource { get; set; } = "";
+    // Max article-pair cosine: the discovery score, and the only score the
+    // single-vector ANN path can approximate.
     public double Similarity { get; set; }
+    // Bidirectional best match over the complete article sets (harmonic mean of
+    // the two directed best-match averages). Equals Similarity on the ANN path,
+    // where only one vector per side is compared.
+    public double BestMatch { get; set; }
     // Exact embedding model behind the compared vectors. Empty when
     // embeddings are disabled; vectors from different models are never mixed
     // (the cache key includes the model).

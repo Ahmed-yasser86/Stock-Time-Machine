@@ -90,10 +90,17 @@ public class CrossThreadPair
     public string ATitle { get; set; } = "";
     public string BSymbol { get; set; } = "";
     public string BTitle { get; set; } = "";
-    // Max pairwise cosine over distinct-id cross pairs (ranking key).
+    // Max pairwise cosine over distinct-id cross pairs (discovery score).
     public double Similarity { get; set; }
     // Mean pairwise cosine over ALL cross pairs (thread-level closeness).
     public double MeanSimilarity { get; set; }
+    // Bidirectional best match over the two threads' member sets: harmonic
+    // mean of the directed best-match averages, so one hot article pair cannot
+    // stand in for the threads as wholes. Shared is the matched member mass and
+    // Specific the remainder. Ranked ahead of the raw mean.
+    public double BestMatch { get; set; }
+    public double BestMatchShared { get; set; }
+    public double BestMatchSpecific { get; set; }
     // Mean internal pairwise cosine per thread; null on singletons.
     public double? CohesionA { get; set; }
     public double? CohesionB { get; set; }
