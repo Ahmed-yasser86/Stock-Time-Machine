@@ -97,31 +97,49 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         }
         catch (DbUpdateException ex)
         {
-            // Concurrent jobs can still race the check above: fall back to
-            // row-by-row insertion, skipping conflicts, so one duplicate never
-            // voids the batch. Tracker is reset first (failed SaveChanges
-            // leaves it unusable).
-            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying row-by-row", symbol);
-            foreach (var entry in _db.ChangeTracker.Entries().ToList())
-                entry.State = EntityState.Detached;
-            stored = 0;
-            foreach (var article in fresh)
-            {
-                try
-                {
-                    _db.NewsArticles.Add(article);
-                    await _db.SaveChangesAsync(ct);
-                    stored++;
-                }
-                catch (DbUpdateException dup)
-                {
-                    _logger.LogDebug(dup, "Skipping duplicate article {Id}", article.Id);
-                    foreach (var entry in _db.ChangeTracker.Entries().ToList())
-                        entry.State = EntityState.Detached;
-                }
-            }
+            // Concurrent jobs can still race the check above: retry the batch
+            // after detaching only the rows the store rejected, so one
+            // duplicate never voids the batch and never discards unrelated
+            // pending changes tracked in this context.
+            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying the remaining rows", symbol);
+            stored = await SaveRemainingNewsAsync(fresh, symbol, ct);
         }
         _logger.LogInformation("Stored {Count} news articles for {Symbol}", stored, symbol);
+    }
+
+    private async Task<int> SaveRemainingNewsAsync(
+        List<NewsArticle> pending, string symbol, CancellationToken ct)
+    {
+        var remaining = new List<NewsArticle>(pending);
+        var stored = 0;
+        while (remaining.Count > 0)
+        {
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+                stored += remaining.Count;
+                remaining.Clear();
+            }
+            catch (DbUpdateException dup)
+            {
+                var conflicting = dup.Entries
+                    .Select(e => e.Entity)
+                    .OfType<NewsArticle>()
+                    .ToHashSet(ReferenceEqualityComparer.Instance);
+                if (conflicting.Count == 0)
+                    throw;
+                _logger.LogDebug(dup, "Skipping {Count} duplicate article(s) for {Symbol}", conflicting.Count, symbol);
+                foreach (var entry in _db.ChangeTracker.Entries<NewsArticle>()
+                             .Where(e => conflicting.Contains(e.Entity))
+                             .ToList())
+                    entry.State = EntityState.Detached;
+                var before = remaining.Count;
+                remaining.RemoveAll(conflicting.Contains);
+                if (remaining.Count == before)
+                    throw;
+            }
+        }
+        return stored;
     }
 
     public async Task<IReadOnlyList<SecFiling>> GetFilingsAsOf(string companySymbol, DateOnly asOfDate, CancellationToken ct = default)

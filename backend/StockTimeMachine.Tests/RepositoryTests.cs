@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using StockTimeMachine;
@@ -430,5 +431,58 @@ public class HistoricalDataRepositoryTests
         var result = await repo.GetPriceRange("TSLA", new DateOnly(2020, 1, 12), new DateOnly(2020, 1, 18));
         Assert.Single(result);
         Assert.Equal(100m, result[0].Close);
+    }
+
+    // Simulates a unique-key collision on one row (the race SaveChanges can
+    // still hit after the existence check) without needing SQL Server.
+    private sealed class CollidingDbContext : StockTimeMachineDbContext
+    {
+        public CollidingDbContext(DbContextOptions<StockTimeMachineDbContext> options)
+            : base(options) { }
+
+        public override Task<int> SaveChangesAsync(CancellationToken ct = default)
+        {
+            // The conflicting row keeps colliding until the caller detaches
+            // it, exactly like a real unique-key violation.
+            var duplicate = ChangeTracker.Entries<NewsArticle>()
+                .FirstOrDefault(e => e.State == EntityState.Added && e.Entity.Id == "dup");
+            if (duplicate is not null)
+                throw new DbUpdateException(
+                    "duplicate key", new InvalidOperationException("duplicate key"),
+                    new EntityEntry[] { duplicate });
+            return base.SaveChangesAsync(ct);
+        }
+    }
+
+    [Fact]
+    public async Task StoreNews_DuplicateCollision_KeepsUnrelatedTrackedChanges()
+    {
+        var options = new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var db = new CollidingDbContext(options);
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+        var pendingFiling = new SecFiling
+        {
+            AccessionNumber = "keep-me",
+            CompanySymbol = "TSLA",
+            FormType = "10-K",
+            FiledAt = new DateTime(2020, 1, 9, 0, 0, 0, DateTimeKind.Utc),
+            Url = "https://example.com/keep-me",
+        };
+        db.SecFilings.Add(pendingFiling);
+
+        await repo.StoreNews("TSLA", new[]
+        {
+            new NewsArticle { Id = "dup", Title = "Duplicate", Source = "GDELT Cloud", PublishedAt = new DateTime(2020, 1, 10), Url = "https://example.com/dup" },
+            new NewsArticle { Id = "fresh", Title = "Fresh", Source = "GDELT Cloud", PublishedAt = new DateTime(2020, 1, 11), Url = "https://example.com/fresh" },
+        });
+
+        // The duplicate fallback must detach only the conflicting row: an
+        // unrelated pending change in the same context may not be discarded.
+        Assert.NotEqual(EntityState.Detached, db.Entry(pendingFiling).State);
+        Assert.True(await db.SecFilings.AsNoTracking().AnyAsync(f => f.AccessionNumber == "keep-me"));
+        Assert.True(await db.NewsArticles.AsNoTracking().AnyAsync(n => n.Id == "fresh"));
+        Assert.False(await db.NewsArticles.AsNoTracking().AnyAsync(n => n.Id == "dup"));
     }
 }
