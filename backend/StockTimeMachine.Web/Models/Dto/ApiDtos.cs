@@ -22,7 +22,9 @@ public sealed record LiveQuoteDto(
     decimal Low,
     decimal PreviousClose,
     DateTime AsOfUtc,
-    string Source);
+    string Source,
+    // Served from the short-lived per-symbol cache: AsOfUtc is the fetch time.
+    bool FromCache);
 
 public sealed record OutcomeDto(
     decimal? Price,

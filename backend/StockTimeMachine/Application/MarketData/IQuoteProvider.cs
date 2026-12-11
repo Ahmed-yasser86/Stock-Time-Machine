@@ -13,7 +13,10 @@ public sealed record LiveQuote(
     decimal Open,
     decimal PreviousClose,
     DateTime AsOfUtc,
-    string Source);
+    string Source,
+    // True when served from the short-lived per-symbol cache: the numbers are
+    // unchanged, but AsOfUtc is the original fetch time, not "now".
+    bool FromCache = false);
 
 public interface IQuoteProvider
 {

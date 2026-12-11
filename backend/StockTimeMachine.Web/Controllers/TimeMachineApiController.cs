@@ -167,7 +167,7 @@ public class TimeMachineApiController : ControllerBase
             var quote = await _quotes.GetQuoteAsync(snapshot.CompanySymbol, ct);
             if (quote is not null)
                 liveQuote = new LiveQuoteDto(quote.CurrentPrice, quote.Change, quote.PercentChange,
-                    quote.High, quote.Low, quote.PreviousClose, quote.AsOfUtc, quote.Source);
+                    quote.High, quote.Low, quote.PreviousClose, quote.AsOfUtc, quote.Source, quote.FromCache);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -218,7 +218,7 @@ public class TimeMachineApiController : ControllerBase
             throw new HistoricalDataNotFoundException($"Live quote is unavailable for {symbol.Trim().ToUpperInvariant()} at this time.");
 
         return Ok(new LiveQuoteDto(quote.CurrentPrice, quote.Change, quote.PercentChange,
-            quote.High, quote.Low, quote.PreviousClose, quote.AsOfUtc, quote.Source));
+            quote.High, quote.Low, quote.PreviousClose, quote.AsOfUtc, quote.Source, quote.FromCache));
     }
 
     [HttpPost("simulation")]

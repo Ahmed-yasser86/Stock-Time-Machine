@@ -17,6 +17,7 @@ public sealed class FinnhubQuoteProvider : IQuoteProvider
     private readonly IMemoryCache _cache;
     private readonly ILogger<FinnhubQuoteProvider> _logger;
     private readonly string _token;
+    private readonly TimeSpan _cacheTtl;
 
     public FinnhubQuoteProvider(
         HttpClient http,
@@ -30,6 +31,8 @@ public sealed class FinnhubQuoteProvider : IQuoteProvider
         // Existing TradingOptions:FinnhubToken configuration — read, never moved,
         // never duplicated, never logged, never returned in API responses.
         _token = config["TradingOptions:FinnhubToken"] ?? "";
+        _cacheTtl = TimeSpan.FromSeconds(
+            int.TryParse(config["MarketData:QuoteCacheSeconds"], out var s) && s >= 0 ? s : 60);
     }
 
     public async Task<LiveQuote?> GetQuoteAsync(string symbol, CancellationToken ct = default)
@@ -42,7 +45,7 @@ public sealed class FinnhubQuoteProvider : IQuoteProvider
         }
 
         if (_cache.TryGetValue(CacheKey(normalized), out LiveQuote? cached) && cached is not null)
-            return cached;
+            return cached with { FromCache = true };
 
         try
         {
@@ -76,7 +79,10 @@ public sealed class FinnhubQuoteProvider : IQuoteProvider
                 AsOfUtc: DateTime.UtcNow,
                 Source: "Finnhub");
 
-            _cache.Set(CacheKey(normalized), quote, TimeSpan.FromSeconds(60));
+            // A zero TTL means "do not cache": MemoryCache would otherwise
+            // read TimeSpan.Zero as "never expires".
+            if (_cacheTtl > TimeSpan.Zero)
+                _cache.Set(CacheKey(normalized), quote, _cacheTtl);
             return quote;
         }
         catch (OperationCanceledException) { throw; }

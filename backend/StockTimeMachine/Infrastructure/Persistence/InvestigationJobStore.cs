@@ -18,6 +18,7 @@ public class InvestigationJobStore : IInvestigationJobStore
     {
         if (job.CreatedAtUtc == default)
             job.CreatedAtUtc = DateTime.UtcNow;
+        job.StartedAtUtc ??= DateTime.UtcNow;
         job.UpdatedAtUtc = DateTime.UtcNow;
         _db.InvestigationJobs.Add(job);
         await _db.SaveChangesAsync(ct);
@@ -108,7 +109,10 @@ public class InvestigationJobStore : IInvestigationJobStore
     {
         var deadline = DateTime.UtcNow - timeout;
         var stale = await _db.InvestigationJobs
-            .Where(j => j.Status == JobStatuses.Running && j.CreatedAtUtc < deadline)
+            // Legacy rows have no start time; CreatedAtUtc is the old
+            // (approximate) deadline for them.
+            .Where(j => j.Status == JobStatuses.Running &&
+                        (j.StartedAtUtc ?? j.CreatedAtUtc) < deadline)
             .ToListAsync(ct);
         foreach (var job in stale)
         {

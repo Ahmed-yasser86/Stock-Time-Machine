@@ -129,6 +129,32 @@ public class InvestigationJobTests
         }
     }
 
+    // A job created long ago but started recently must not be reaped: the
+    // deadline is execution time, not row age.
+    [Fact]
+    public async Task ReapStale_UsesStartTimeNotCreationTime()
+    {
+        using var db = new StockTimeMachineDbContext(
+            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        db.InvestigationJobs.Add(new InvestigationJob
+        {
+            Id = "job-1",
+            CompanySymbol = "TSLA",
+            Status = JobStatuses.Running,
+            CreatedAtUtc = DateTime.UtcNow.AddHours(-2),
+            StartedAtUtc = DateTime.UtcNow.AddMinutes(-1),
+            UpdatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        var store = new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance);
+
+        await store.ReapStaleAsync(TimeSpan.FromMinutes(30));
+
+        var job = await store.GetAsync("job-1");
+        Assert.Equal(JobStatuses.Running, job!.Status);
+    }
+
     // Production shape: the SSE request keeps ONE DbContext for its whole
     // polling loop, while the runner completes the job in another scope. A
     // tracked entity is not refreshed by later queries, so the loop must not
@@ -302,6 +328,8 @@ public class InvestigationJobTests
             NewsSource = NewsSources.Gdelt,
             Status = JobStatuses.Running,
             CreatedAtUtc = DateTime.UtcNow - TimeSpan.FromHours(2),
+            // The deadline is measured from execution start.
+            StartedAtUtc = DateTime.UtcNow - TimeSpan.FromHours(2),
         });
 
         await h.Store.ReapStaleAsync(TimeSpan.FromMinutes(60));

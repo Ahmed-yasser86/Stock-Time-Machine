@@ -58,6 +58,7 @@ export interface LiveQuote {
   previousClose: number;
   asOfUtc: string;
   source: string;
+  fromCache: boolean;
 }
 
 export interface Outcome {

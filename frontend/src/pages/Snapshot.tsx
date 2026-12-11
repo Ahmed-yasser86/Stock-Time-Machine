@@ -454,6 +454,14 @@ function Dossier({ data }: { data: SnapshotResponse }) {
             {data.outcome.liveQuote ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-accent p-3 text-sm">
                 <span className="font-medium">Live context (delayed, {data.outcome.liveQuote.source})</span>
+                {data.outcome.liveQuote.fromCache && (
+                  <span
+                    className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-fg-dim"
+                    title="Served from the 60-second per-symbol cache; the timestamp is the original fetch time"
+                  >
+                    cached
+                  </span>
+                )}
                 <span className="font-mono tabular">{fmtMoney(data.outcome.liveQuote.currentPrice)}</span>
                 <span className="flex items-center gap-1 font-mono tabular">
                   <TrendIcon value={data.outcome.liveQuote.percentChange} />

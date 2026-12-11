@@ -76,6 +76,8 @@ public class StockTimeMachineDbContext : DbContext
         {
             e.HasKey(n => n.Id);
             e.Property(n => n.Id).HasMaxLength(100);
+            e.Property(n => n.SourceKey).HasMaxLength(32);
+            e.HasIndex(n => n.SourceKey);
             e.Property(n => n.Title).HasMaxLength(500);
             e.Property(n => n.Description).HasMaxLength(2000);
             e.Property(n => n.Source).HasMaxLength(100);
