@@ -203,7 +203,7 @@ public class AftermathAnalysisTests
     [Fact]
     public void Analyze_ThirtyEstimationPairs_DegradesToMarketAdjusted()
     {
-        var pre = Weekdays(35);
+        var pre = Weekdays(36);
         var post = Weekdays(5, startOffset: 55);
         var peak = pre[^1];
         var stock = pre.Select(d => Point(d, 100m)).Concat(new[]
@@ -216,9 +216,130 @@ public class AftermathAnalysisTests
         var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
 
         Assert.Equal("market-adjusted", result.AdjustmentStatus);
+        Assert.Equal(30, result.MedianEstimationPairs);
         Assert.Null(result.MedianBeta);
         Assert.Null(result.MedianMarketModelArPct);
         Assert.NotNull(result.MedianMarketAdjustedPct);
+    }
+
+    [Theory]
+    [InlineData(65, 59, 0)] // 59 pairs: market-adjusted only
+    [InlineData(66, 60, 1)] // 60 pairs: market model engages
+    public void Analyze_MarketModelPairBoundary(int preDays, int expectedPairs, int expectedModelCases)
+    {
+        var pre = Weekdays(preDays);
+        var post = Weekdays(5, startOffset: 300);
+        var peak = pre[^1];
+        var stock = pre.Select(d => Point(d, 100m)).Concat(new[]
+        {
+            Point(post[0], 102m), Point(post[1], 104m), Point(post[2], 106m),
+            Point(post[3], 108m), Point(post[4], 110m),
+        }).ToList();
+        var market = Series(pre.Concat(post).ToList(), i => 100m + i % 5);
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
+
+        Assert.Equal(expectedPairs, result.MedianEstimationPairs);
+        Assert.Equal(expectedModelCases, result.CasesMarketModel);
+    }
+
+    [Theory]
+    [InlineData(25, 19, "unadjusted")]      // 19 pairs: raw, labeled
+    [InlineData(26, 20, "market-adjusted")] // 20 pairs: market-adjusted
+    public void Analyze_MarketAdjustedPairBoundary(int preDays, int expectedPairs, string expectedStatus)
+    {
+        var pre = Weekdays(preDays);
+        var post = Weekdays(5, startOffset: 300);
+        var peak = pre[^1];
+        var stock = pre.Select(d => Point(d, 100m)).Concat(new[]
+        {
+            Point(post[0], 102m), Point(post[1], 104m), Point(post[2], 106m),
+            Point(post[3], 108m), Point(post[4], 110m),
+        }).ToList();
+        var market = FlatThenMove(pre, post, step: 1m);
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
+
+        Assert.Equal(expectedPairs, result.MedianEstimationPairs);
+        Assert.Equal(expectedStatus, result.AdjustmentStatus);
+    }
+
+    [Fact]
+    public void Analyze_MarketModelHighBetaStandardError_FlagsUnreliable()
+    {
+        // 60 pairs with a low signal-to-noise ratio: R² and beta stay in the
+        // accepted range but the slope is imprecise (SE > 0.5·|beta|).
+        const int n = 60;
+        var pre = Weekdays(66);
+        var post = Weekdays(5, startOffset: 300);
+        var peak = pre[^1];
+        var stock = new List<PricePoint>();
+        var market = new Dictionary<DateOnly, decimal>();
+        decimal stockClose = 100m, marketClose = 100m;
+        var sxx = 0.0;
+        for (var i = 0; i < n; i++)
+            sxx += Math.Pow(0.01 * Math.Sin(2 * Math.PI * i / n), 2);
+        const double targetR2 = 0.058;
+        var noise = Math.Sqrt(sxx * (1 - targetR2) / targetR2 / 15); // Σcos² = n/2
+        for (var i = 0; i < pre.Count; i++)
+        {
+            var k = i % n;
+            var x = 0.01 * Math.Sin(2 * Math.PI * k / n);
+            var y = 0.001 + x + noise * Math.Cos(2 * Math.PI * k / n);
+            marketClose = Math.Round(marketClose * (decimal)(1 + x), 6);
+            stockClose = Math.Round(stockClose * (decimal)(1 + y), 6);
+            market[pre[i]] = marketClose;
+            stock.Add(Point(pre[i], stockClose));
+        }
+        foreach (var d in post)
+        {
+            market[d] = marketClose;
+            stock.Add(Point(d, stockClose));
+        }
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
+
+        Assert.Equal("unreliable", result.AdjustmentStatus);
+        Assert.NotNull(result.MedianBeta);
+        Assert.NotNull(result.MedianBetaStandardError);
+        Assert.True(result.MedianBetaStandardError > 0.5 * Math.Abs(result.MedianBeta!.Value));
+        Assert.Contains("SE(beta)", result.Limitation);
+    }
+
+    [Fact]
+    public void EstimationReturnIndexRange_EnforcesFiveDayGapAndClampsAtStart()
+    {
+        var (start, end) = AftermathAnalyzer.EstimationReturnIndexRange(200);
+        Assert.Equal(75, start);   // 200 − 125
+        Assert.Equal(194, end);    // 200 − 6
+        Assert.Equal(120, end - start + 1);
+        // The last realized return uses closes 194 → 195: exactly 5 trading
+        // days before the peak.
+        Assert.Equal(AftermathAnalyzer.EstimationGapDays, 200 - (end + 1));
+
+        var clamped = AftermathAnalyzer.EstimationReturnIndexRange(10);
+        Assert.Equal(0, clamped.Start);
+        Assert.Equal(4, clamped.End);
+    }
+
+    [Theory]
+    [InlineData(126, 120)] // full window: 120 returns
+    [InlineData(125, 119)] // one close short: the 5-day gap costs a return
+    public void Analyze_EstimationWindow_ExcludesFiveClosesBeforePeak(int preDays, int expectedPairs)
+    {
+        var pre = Weekdays(preDays);
+        var post = Weekdays(5, startOffset: 300);
+        var peak = pre[^1];
+        var stock = pre.Select(d => Point(d, 100m)).Concat(new[]
+        {
+            Point(post[0], 102m), Point(post[1], 104m), Point(post[2], 106m),
+            Point(post[3], 108m), Point(post[4], 110m),
+        }).ToList();
+        var market = Series(pre.Concat(post).ToList(), i => 100m + i % 5);
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
+
+        Assert.Equal(expectedPairs, result.MedianEstimationPairs);
     }
 
     [Fact]
@@ -344,14 +465,97 @@ public class AftermathAnalysisTests
     }
 
     [Fact]
-    public void SectorBenchmarks_MapsKnownSectorsAndRejectsUnknown()
+    public void Analyze_MarketModel_AlphaIsScaledOverFiveDayHorizon()
     {
-        Assert.Equal("XLK", SectorBenchmarks.EtfForSector("Technology"));
-        Assert.Equal("XLF", SectorBenchmarks.EtfForSector("Financials"));
-        Assert.Equal("XLV", SectorBenchmarks.EtfForSector("Health Care"));
-        Assert.Equal("XLC", SectorBenchmarks.EtfForSector("Communication Services"));
+        var (stock, market, peak) = LinearSeries(beta: 1.5, alpha: 0.001);
+        var peakClose = stock.Single(p => p.Date == peak).Close;
+        var post = stock.Where(p => p.Date > peak).Select(p => p.Date).ToList();
+        var stockFull = stock.Where(p => p.Date <= peak).ToList();
+        for (var i = 0; i < post.Count; i++)
+            stockFull.Add(Point(post[i], peakClose * (1m + 0.02m * (i + 1)))); // 5th = +10%
+        var marketFull = new Dictionary<DateOnly, decimal>(market) { [peak] = 100m };
+        for (var i = 0; i < post.Count; i++)
+            marketFull[post[i]] = 100m + 0.4m * (i + 1); // 5th = +2%
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stockFull, marketFull, peak: peak) });
+
+        Assert.Equal("market-model", result.AdjustmentStatus);
+        Assert.Equal(1.5, result.MedianBeta!.Value, 1);
+        // 5-day expected return = 5*alpha + beta*Rm = 0.005 + 0.03 = 0.035,
+        // so the abnormal return is 10% - 3.5% = 6.5% (not 10% - 3.1%).
+        Assert.NotNull(result.MedianMarketModelArPct);
+        Assert.Equal(6.5m, result.MedianMarketModelArPct!.Value, 1);
+    }
+
+    [Fact]
+    public void Analyze_SectorFigure_OnlyShownAlongsideMarketAdjustment()
+    {
+        var pre = Weekdays(40);
+        var post = Weekdays(5, startOffset: 60);
+        var peak = pre[^1];
+        var stock = pre.Select(d => Point(d, 100m)).Concat(new[]
+        {
+            Point(post[0], 102m), Point(post[1], 104m), Point(post[2], 106m),
+            Point(post[3], 108m), Point(post[4], 110m),
+        }).ToList();
+        var market = FlatThenMove(pre, post, step: 1m);
+        market.Remove(post[4]); // horizon market close missing
+        var sector = FlatThenMove(pre, post, step: 2m);
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, sector, peak: peak) });
+
+        // A sector figure must never be displayed under an "unadjusted" label.
+        Assert.Equal("unadjusted", result.AdjustmentStatus);
+        Assert.Null(result.MedianSectorAdjustedPct);
+    }
+
+    [Fact]
+    public void Analyze_ZeroBenchmarkVariance_DoesNotClaimInsufficientPairs()
+    {
+        var pre = Weekdays(130);
+        var post = Weekdays(5, startOffset: 200);
+        var peak = pre[^1];
+        var stock = pre.Select(d => Point(d, 100m))
+            .Concat(post.Select((d, i) => Point(d, 101m + i))).ToList();
+        var market = pre.ToDictionary(d => d, _ => 100m);
+        for (var i = 0; i < post.Count; i++)
+            market[post[i]] = 100m + i + 1;
+
+        var result = AftermathAnalyzer.Analyze(new[] { Case(stock, market, peak: peak) });
+
+        Assert.Equal("market-adjusted", result.AdjustmentStatus);
+        Assert.NotNull(result.Limitation);
+        // 120 pairs exist: the fit failed for zero benchmark variance, and the
+        // text must not blame a pair shortage.
+        Assert.DoesNotContain("< 60", result.Limitation);
+        Assert.Contains("could not be estimated", result.Limitation, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Every sector the shipped directory uses must resolve; the full GICS set
+    // is covered so a new directory label cannot silently lose its ETF.
+    [Theory]
+    [InlineData("Technology", "XLK")]
+    [InlineData("Communication Services", "XLC")]
+    [InlineData("Consumer Discretionary", "XLY")]
+    [InlineData("Consumer Staples", "XLP")]
+    [InlineData("Financials", "XLF")]
+    [InlineData("Health Care", "XLV")]
+    [InlineData("Energy", "XLE")]
+    [InlineData("Industrials", "XLI")]
+    [InlineData("Materials", "XLB")]
+    [InlineData("Utilities", "XLU")]
+    [InlineData("Real Estate", "XLRE")]
+    public void SectorBenchmarks_MapsEveryDirectorySector(string sector, string etf)
+    {
+        Assert.Equal(etf, SectorBenchmarks.EtfForSector(sector));
+        Assert.Equal("SPY", SectorBenchmarks.Market);
+    }
+
+    [Fact]
+    public void SectorBenchmarks_RejectsUnknownAndEmpty()
+    {
         Assert.Null(SectorBenchmarks.EtfForSector("Nonsense"));
         Assert.Null(SectorBenchmarks.EtfForSector(null));
-        Assert.Equal("SPY", SectorBenchmarks.Market);
+        Assert.Null(SectorBenchmarks.EtfForSector("  "));
     }
 }

@@ -66,7 +66,11 @@ public sealed record AftermathAnalysis(
     double? MedianBeta,
     double? MedianR2,
     double? MedianBetaStandardError,
-    string? Limitation);
+    string? Limitation,
+    // Median aligned stock/benchmark return pairs behind the estimation fit;
+    // 0 when no case had both series. Exposed so the window convention and
+    // the degradation thresholds are observable, not inferred.
+    int MedianEstimationPairs = 0);
 
 // Pure aftermath math over already-loaded rows. Primary figure: stock return
 // from the last close at/before the peak to the close 5 trading days later.
@@ -80,9 +84,22 @@ public static class AftermathAnalyzer
     public const int HorizonTradingDays = 5;
     public const int EstimationDays = 120;
     public const int EstimationGapDays = 5;
+    // First estimation return starts this many trading days before the peak;
+    // with the gap, returns are realized on [peak−124, peak−5].
+    public const int EstimationStartOffset = 125;
     public const int MinEstimationPairsMarketModel = 60;
     public const int MinEstimationPairsMarketAdjusted = 20;
     public const int MinEventBenchmarkDays = 3;
+
+    // Return-start indices for the estimation window: exactly 120 returns when
+    // enough history exists, ending EstimationGapDays before the peak. Public
+    // so the convention is pinned by a boundary test instead of prose.
+    public static (int Start, int End) EstimationReturnIndexRange(int peakIndex)
+    {
+        var start = Math.Max(0, peakIndex - EstimationStartOffset);
+        var end = peakIndex - EstimationGapDays - 1;
+        return (start, end);
+    }
 
     public static AftermathAnalysis Analyze(IReadOnlyList<AftermathCaseData> cases)
     {
@@ -98,9 +115,11 @@ public static class AftermathAnalyzer
         var r2s = new List<double>();
         var betaSes = new List<double>();
         var sectorBenchmarks = new List<string>();
+        var estimationPairs = new List<int>();
         var incompleteHorizon = 0;
         var bestPairs = 0;
         var benchmarkAvailable = false;
+        string? modelUnavailable = null;
 
         foreach (var c in cases)
         {
@@ -136,6 +155,9 @@ public static class AftermathAnalyzer
             }
 
             var postDates = dates.Skip(peakIndex + 1).Take(HorizonTradingDays).ToList();
+            var (pairs, fit) = Estimate(stock, dates, peakIndex, c.MarketPrices);
+            bestPairs = Math.Max(bestPairs, pairs);
+            estimationPairs.Add(pairs);
             if (postDates.Count < HorizonTradingDays)
             {
                 incompleteHorizon++;
@@ -147,9 +169,6 @@ public static class AftermathAnalyzer
             var horizonMove = (stock[horizonDate] / stock[baselineDate] - 1m) * 100m;
             horizonMoves.Add(horizonMove);
 
-            var (pairs, fit) = Estimate(stock, dates, peakIndex, c.MarketPrices);
-            bestPairs = Math.Max(bestPairs, pairs);
-
             var eventBenchmarkDays = dates
                 .Where(d => d > c.PeakDate && d <= horizonDate)
                 .Count(c.MarketPrices.ContainsKey);
@@ -158,33 +177,44 @@ public static class AftermathAnalyzer
             var hasMarketEvent = marketStart != 0m && marketEnd != 0m;
             var marketEventReturn = hasMarketEvent ? (double)(marketEnd / marketStart - 1m) : (double?)null;
 
+            decimal? marketAdj = null;
             if (pairs >= MinEstimationPairsMarketAdjusted &&
                 eventBenchmarkDays >= MinEventBenchmarkDays && marketEventReturn.HasValue)
             {
-                marketAdjusted.Add(horizonMove - (decimal)(marketEventReturn.Value * 100));
+                marketAdj = horizonMove - (decimal)(marketEventReturn.Value * 100);
+                marketAdjusted.Add(marketAdj.Value);
             }
 
-            if (c.SectorPrices is { Count: > 0 } sector &&
+            // Sector is reported only alongside a market-adjusted figure: a
+            // sector number under an "unadjusted" label would contradict it.
+            if (marketAdj.HasValue &&
+                c.SectorPrices is { Count: > 0 } sector &&
                 c.SectorPrices.TryGetValue(baselineDate, out var s0) &&
                 c.SectorPrices.TryGetValue(horizonDate, out var s1) && s0 != 0m)
             {
                 var sectorReturn = (double)(s1 / s0 - 1m);
-                if (pairs >= MinEstimationPairsMarketAdjusted &&
-                    eventBenchmarkDays >= MinEventBenchmarkDays)
-                {
-                    sectorAdjusted.Add(horizonMove - (decimal)(sectorReturn * 100));
-                }
+                sectorAdjusted.Add(horizonMove - (decimal)(sectorReturn * 100));
             }
 
             if (pairs >= MinEstimationPairsMarketModel &&
                 eventBenchmarkDays >= MinEventBenchmarkDays &&
                 fit is not null && marketEventReturn.HasValue)
             {
-                var expected = (fit.Alpha + fit.Beta * marketEventReturn.Value) * 100;
+                // Alpha is a DAILY intercept: over the 5-day horizon the
+                // expected return is 5·alpha + beta·Rm, not alpha + beta·Rm.
+                var expected = (HorizonTradingDays * fit.Alpha + fit.Beta * marketEventReturn.Value) * 100;
                 marketModelAr.Add(horizonMove - (decimal)expected);
                 betas.Add(fit.Beta);
                 r2s.Add(fit.R2);
                 betaSes.Add(fit.BetaSe);
+            }
+            else if (pairs >= MinEstimationPairsMarketModel)
+            {
+                // Distinguish why the fit is missing so the limitation text
+                // never blames a pair shortage that does not exist.
+                modelUnavailable ??= fit is null
+                    ? "Market model could not be estimated from the available benchmark returns (zero benchmark variance or a degenerate series)."
+                    : "Market model estimation was available but the event window had too few aligned benchmark closes.";
             }
         }
 
@@ -230,7 +260,8 @@ public static class AftermathAnalyzer
             medianBeta,
             medianR2,
             medianSe,
-            Limitation(status, benchmarkAvailable, bestPairs, incompleteHorizon, medianR2, medianBeta, medianSe));
+            Limitation(status, benchmarkAvailable, bestPairs, incompleteHorizon, medianR2, medianBeta, medianSe, modelUnavailable),
+            MedianInt(estimationPairs));
     }
 
     // Variable window kept as the labeled secondary figure: first→last
@@ -248,9 +279,10 @@ public static class AftermathAnalyzer
     private sealed record Ols(double Alpha, double Beta, double R2, double BetaSe);
 
     // Estimation window is strictly pre-event: return starts run from
-    // peakIndex-125 to peakIndex-6, so the last estimation close is
-    // peakIndex-5 (a 5-trading-day gap). The guard below makes a look-ahead
-    // regression impossible even if the indices are ever changed.
+    // peakIndex−125 to peakIndex−6, so returns are realized on
+    // [peak−124, peak−5] and the 5-day gap is structural. The guard re-checks
+    // the gap by index (not just by date) so an indexing change cannot quietly
+    // pull event-window rows into the fit.
     private static (int Pairs, Ols? Fit) Estimate(
         IReadOnlyDictionary<DateOnly, decimal> stock,
         IReadOnlyList<DateOnly> dates,
@@ -259,13 +291,12 @@ public static class AftermathAnalyzer
     {
         if (market.Count == 0)
             return (0, null);
-        var start = Math.Max(0, peakIndex - 125);
-        var end = peakIndex - EstimationGapDays - 1;
+        var (start, end) = EstimationReturnIndexRange(peakIndex);
         var pairs = new List<(double X, double Y)>();
         for (var i = start; i <= end && i + 1 < dates.Count; i++)
         {
-            if (dates[i + 1] >= dates[peakIndex])
-                throw new InvalidOperationException("Estimation window overlapped the event window.");
+            if (peakIndex - (i + 1) < EstimationGapDays || dates[i + 1] >= dates[peakIndex])
+                throw new InvalidOperationException("Estimation window overlapped the event gap.");
             if (!market.TryGetValue(dates[i], out var m0) ||
                 !market.TryGetValue(dates[i + 1], out var m1) || m0 == 0m)
             {
@@ -313,7 +344,7 @@ public static class AftermathAnalyzer
 
     private static string? Limitation(
         string status, bool benchmarkAvailable, int bestPairs, int incomplete,
-        double? medianR2, double? medianBeta, double? medianSe)
+        double? medianR2, double? medianBeta, double? medianSe, string? modelUnavailable)
     {
         var parts = new List<string>();
         if (!benchmarkAvailable)
@@ -321,7 +352,9 @@ public static class AftermathAnalyzer
         else if (bestPairs < MinEstimationPairsMarketAdjusted)
             parts.Add($"Insufficient estimation pairs (best {bestPairs} < {MinEstimationPairsMarketAdjusted}); figures are raw and labeled unadjusted.");
         else if (status is "market-adjusted")
-            parts.Add($"Insufficient estimation pairs for the market model (best {bestPairs} < {MinEstimationPairsMarketModel}); showing market-adjusted returns only.");
+            parts.Add((modelUnavailable ??
+                $"Insufficient estimation pairs for the market model (best {bestPairs} < {MinEstimationPairsMarketModel}).") +
+                " Showing market-adjusted returns only.");
         if (status == "unreliable")
         {
             var reasons = new List<string>();
@@ -339,7 +372,7 @@ public static class AftermathAnalyzer
     private static AftermathAnalysis Empty() => new(
         0, HorizonTradingDays, 0, 0, null, null, null, 0, null,
         "unadjusted", 0, 0, 0, null, null, null,
-        SectorBenchmarks.Market, Array.Empty<string>(), null, null, null, null);
+        SectorBenchmarks.Market, Array.Empty<string>(), null, null, null, null, 0);
 
     private static decimal? Median(List<decimal> values)
     {
@@ -355,6 +388,15 @@ public static class AftermathAnalyzer
     {
         if (values.Count == 0)
             return null;
+        var sorted = values.OrderBy(v => v).ToList();
+        var mid = sorted.Count / 2;
+        return sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    private static int MedianInt(List<int> values)
+    {
+        if (values.Count == 0)
+            return 0;
         var sorted = values.OrderBy(v => v).ToList();
         var mid = sorted.Count / 2;
         return sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
