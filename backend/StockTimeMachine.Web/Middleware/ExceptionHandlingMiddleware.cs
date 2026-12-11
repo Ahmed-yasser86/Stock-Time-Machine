@@ -21,6 +21,15 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (Exception ex) when (ex is OperationCanceledException && context.RequestAborted.IsCancellationRequested)
+        {
+            // The client hung up: nothing will read a response, and the
+            // cancellation is not a provider timeout. 499 keeps it out of the
+            // 504 bucket (and out of error-rate alerts that mean "upstream").
+            _logger.LogInformation("Client aborted {Method} {Path}", context.Request.Method, context.Request.Path);
+            if (!context.Response.HasStarted)
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception for {Method} {Path}", context.Request.Method, context.Request.Path);
