@@ -434,7 +434,9 @@ public class HistoricalDataRepositoryTests
     }
 
     // Simulates a unique-key collision on one row (the race SaveChanges can
-    // still hit after the existence check) without needing SQL Server.
+    // still hit after the existence check) without needing SQL Server. Like
+    // EF Core on SQL Server, it reports the whole failed batch in Entries
+    // (dotnet/efcore#33098), not just the offending row.
     private sealed class CollidingDbContext : StockTimeMachineDbContext
     {
         public CollidingDbContext(DbContextOptions<StockTimeMachineDbContext> options)
@@ -442,16 +444,40 @@ public class HistoricalDataRepositoryTests
 
         public override Task<int> SaveChangesAsync(CancellationToken ct = default)
         {
+            var batch = ChangeTracker.Entries<NewsArticle>()
+                .Where(e => e.State == EntityState.Added)
+                .ToList();
             // The conflicting row keeps colliding until the caller detaches
             // it, exactly like a real unique-key violation.
-            var duplicate = ChangeTracker.Entries<NewsArticle>()
-                .FirstOrDefault(e => e.State == EntityState.Added && e.Entity.Id == "dup");
-            if (duplicate is not null)
+            if (batch.Any(e => e.Entity.Id == "dup"))
                 throw new DbUpdateException(
                     "duplicate key", new InvalidOperationException("duplicate key"),
-                    new EntityEntry[] { duplicate });
+                    batch.Cast<EntityEntry>().ToList());
             return base.SaveChangesAsync(ct);
         }
+    }
+
+    [Fact]
+    public async Task StoreNews_BatchCollision_StillStoresValidRows()
+    {
+        var options = new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var db = new CollidingDbContext(options);
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+
+        await repo.StoreNews("TSLA", new[]
+        {
+            new NewsArticle { Id = "dup", Title = "Duplicate", Source = "GDELT Cloud", PublishedAt = new DateTime(2020, 1, 10), Url = "https://example.com/dup" },
+            new NewsArticle { Id = "valid-1", Title = "Valid one", Source = "GDELT Cloud", PublishedAt = new DateTime(2020, 1, 11), Url = "https://example.com/valid-1" },
+            new NewsArticle { Id = "valid-2", Title = "Valid two", Source = "GDELT Cloud", PublishedAt = new DateTime(2020, 1, 12), Url = "https://example.com/valid-2" },
+        });
+
+        // A batch-wide Entries list is not proof that every listed row is the
+        // duplicate: the valid rows must still be persisted.
+        Assert.True(await db.NewsArticles.AsNoTracking().AnyAsync(n => n.Id == "valid-1"));
+        Assert.True(await db.NewsArticles.AsNoTracking().AnyAsync(n => n.Id == "valid-2"));
+        Assert.False(await db.NewsArticles.AsNoTracking().AnyAsync(n => n.Id == "dup"));
     }
 
     [Fact]

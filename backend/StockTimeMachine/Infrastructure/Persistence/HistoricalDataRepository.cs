@@ -97,46 +97,49 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         }
         catch (DbUpdateException ex)
         {
-            // Concurrent jobs can still race the check above: retry the batch
-            // after detaching only the rows the store rejected, so one
-            // duplicate never voids the batch and never discards unrelated
-            // pending changes tracked in this context.
-            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying the remaining rows", symbol);
-            stored = await SaveRemainingNewsAsync(fresh, symbol, ct);
+            // Concurrent jobs can still race the check above. EF Core may
+            // report the whole failed batch in Entries, so a listed row is
+            // not necessarily the duplicate: retry one row at a time and
+            // detach only the row that actually fails. Unrelated pending
+            // changes tracked in this context are left alone.
+            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying row by row", symbol);
+            stored = await SaveNewsRowByRowAsync(fresh, symbol, ct);
         }
         _logger.LogInformation("Stored {Count} news articles for {Symbol}", stored, symbol);
     }
 
-    private async Task<int> SaveRemainingNewsAsync(
+    private async Task<int> SaveNewsRowByRowAsync(
         List<NewsArticle> pending, string symbol, CancellationToken ct)
     {
-        var remaining = new List<NewsArticle>(pending);
+        // The failed batch is still tracked as Added; clear only news rows so
+        // each retry attempt is isolated.
+        foreach (var entry in _db.ChangeTracker.Entries<NewsArticle>()
+                     .Where(e => e.State == EntityState.Added)
+                     .ToList())
+            entry.State = EntityState.Detached;
+
         var stored = 0;
-        while (remaining.Count > 0)
+        foreach (var article in pending)
         {
+            _db.NewsArticles.Add(article);
             try
             {
                 await _db.SaveChangesAsync(ct);
-                stored += remaining.Count;
-                remaining.Clear();
+                stored++;
             }
             catch (DbUpdateException dup)
             {
-                var conflicting = dup.Entries
+                var reported = dup.Entries
                     .Select(e => e.Entity)
                     .OfType<NewsArticle>()
                     .ToHashSet(ReferenceEqualityComparer.Instance);
-                if (conflicting.Count == 0)
+                if (!reported.Contains(article))
                     throw;
-                _logger.LogDebug(dup, "Skipping {Count} duplicate article(s) for {Symbol}", conflicting.Count, symbol);
+                _logger.LogDebug(dup, "Skipping duplicate article {Id} for {Symbol}", article.Id, symbol);
                 foreach (var entry in _db.ChangeTracker.Entries<NewsArticle>()
-                             .Where(e => conflicting.Contains(e.Entity))
+                             .Where(e => ReferenceEquals(e.Entity, article))
                              .ToList())
                     entry.State = EntityState.Detached;
-                var before = remaining.Count;
-                remaining.RemoveAll(conflicting.Contains);
-                if (remaining.Count == before)
-                    throw;
             }
         }
         return stored;
