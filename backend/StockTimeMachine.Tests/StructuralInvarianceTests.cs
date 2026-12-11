@@ -119,6 +119,15 @@ public class StructuralInvarianceTests
         for (int i = 1; i < sweep.Points.Count; i++)
             Assert.True(sweep.Points[i].Threads >= sweep.Points[i - 1].Threads);
         Assert.All(sweep.Points, p => Assert.InRange(p.TargetRank, 1, 3));
+        // The company-level similarity is a BBM with a distinguishable split:
+        // additive shared/specific masses, not an opaque pooled cosine.
+        Assert.All(sweep.Points, p =>
+        {
+            Assert.InRange(p.TargetSimilarity, 0, 1);
+            Assert.InRange(p.TargetShared, 0, 1);
+            Assert.InRange(p.TargetSpecific, 0, 1);
+            Assert.Equal(1, p.TargetShared + p.TargetSpecific, 12);
+        });
         Assert.True(sweep.ThreadRange >= 0);
 
         var again = StructuralInvariance.ThresholdSweep(articles, thresholds, "A", "B");

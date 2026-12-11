@@ -18,14 +18,28 @@ public sealed record SplitMergeResult(
     bool WithinTolerance);
 
 // One threshold of the clustering sweep: how many threads survive and where the
-// target company pair ranks among all company pairs.
-public sealed record SensitivityPoint(double Threshold, int Threads, double TargetSimilarity, int TargetRank);
+// target company pair ranks among all company pairs. TargetSimilarity is the
+// bidirectional best match; Shared/Specific decompose it additively.
+public sealed record SensitivityPoint(
+    double Threshold,
+    int Threads,
+    double TargetSimilarity,
+    int TargetRank,
+    double TargetShared = double.NaN,
+    double TargetSpecific = double.NaN);
 
 public sealed record SensitivityResult(IReadOnlyList<SensitivityPoint> Points, int ThreadRange, int RankChanges);
 
 // One representation level under the same threshold: unit count, thread count,
-// target similarity and its company-pair rank.
-public sealed record RepresentationPoint(string Representation, int Units, int Threads, double TargetSimilarity, int TargetRank);
+// target similarity and its company-pair rank. Shared/Specific are additive.
+public sealed record RepresentationPoint(
+    string Representation,
+    int Units,
+    int Threads,
+    double TargetSimilarity,
+    int TargetRank,
+    double TargetShared = double.NaN,
+    double TargetSpecific = double.NaN);
 
 // Near-duplicate impact. Two independent unique-set rules are reported side
 // by side: near-duplicate greedy removal (cosine threshold) and exact-identity
@@ -298,25 +312,23 @@ public static class StructuralInvariance
     }
 
     // Sweep the clustering threshold and report thread count plus the target
-    // company pair's similarity rank. A company vector here is the unweighted
-    // mean of its thread pools, so the rank can move when threads change.
+    // company pair's similarity rank. A company is its weighted set of thread
+    // pools compared by bidirectional best match, so the rank can move when
+    // threads change while a single dominant thread cannot carry the score.
     public static SensitivityResult ThresholdSweep(
         IReadOnlyList<(string Company, float[] Vector)> articles,
         IReadOnlyList<double> thresholds,
         string companyA,
         string companyB)
     {
-        var companies = articles.Select(a => a.Company)
-            .Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
         var points = new List<SensitivityPoint>();
         foreach (var threshold in thresholds)
         {
             var labels = ClusterLabels(articles.Select(a => a.Vector).ToList(), threshold);
             var threads = labels.Distinct().Count();
-            var pools = companies.ToDictionary(
-                c => c, c => CompanyThreadVector(articles, labels, c), StringComparer.Ordinal);
-            var (target, rank) = TargetRank(pools, companyA, companyB);
-            points.Add(new SensitivityPoint(threshold, threads, target, rank));
+            var narratives = NarrativeSets(articles.Select(a => (a.Company, a.Vector)), labels);
+            var (target, shared, specific, rank) = TargetRank(narratives, companyA, companyB);
+            points.Add(new SensitivityPoint(threshold, threads, target, rank, shared, specific));
         }
 
         var threadRange = points.Count == 0 ? 0 : points.Max(p => p.Threads) - points.Min(p => p.Threads);
@@ -339,14 +351,10 @@ public static class StructuralInvariance
             if (units.Count == 0) continue;
             var labels = ClusterLabels(units.Select(u => u.Vector).ToList(), threshold);
             var threads = labels.Distinct().Count();
-            var companies = units.Select(u => u.Company)
-                .Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
-            var pools = companies.ToDictionary(
-                c => c,
-                c => Pool(units.Where(u => u.Company == c).Select(u => u.Vector).ToList()),
-                StringComparer.Ordinal);
-            var (target, rank) = TargetRank(pools, companyA, companyB);
-            points.Add(new RepresentationPoint(representation, units.Count, threads, target, rank));
+            var narratives = NarrativeSets(units, labels);
+            var (target, shared, specific, rank) = TargetRank(narratives, companyA, companyB);
+            points.Add(new RepresentationPoint(
+                representation, units.Count, threads, target, rank, shared, specific));
         }
         return points;
     }
@@ -599,6 +607,8 @@ public static class StructuralInvariance
             I("threads", p.Threads);
             D("target", p.TargetSimilarity);
             I("rank", p.TargetRank);
+            D("shared", p.TargetShared);
+            D("specific", p.TargetSpecific);
         }
         I("threadRange", report.ThresholdSensitivity.ThreadRange);
         I("rankChanges", report.ThresholdSensitivity.RankChanges);
@@ -612,6 +622,8 @@ public static class StructuralInvariance
             I("threads", p.Threads);
             D("target", p.TargetSimilarity);
             I("rank", p.TargetRank);
+            D("shared", p.TargetShared);
+            D("specific", p.TargetSpecific);
         }
         sb.Append("}\n");
 
@@ -662,42 +674,51 @@ public static class StructuralInvariance
         return mass;
     }
 
-    // Unweighted mean of a company's thread pools: each surviving thread counts
-    // once regardless of size, so a threshold change can move the company vector.
-    private static double[] CompanyThreadVector(
-        IReadOnlyList<(string Company, float[] Vector)> articles, IReadOnlyList<int> labels, string company)
+    // A company's narrative as a weighted set of thread pools. Units are
+    // grouped by (company, cluster label), pooled within the group and weighted
+    // by member count, so a company is compared as the narratives it actually
+    // contains rather than as one averaged direction.
+    private static IReadOnlyDictionary<string, IReadOnlyList<NarrativeUnit>> NarrativeSets(
+        IEnumerable<(string Company, float[] Vector)> units, IReadOnlyList<int> labels)
     {
-        var indices = Enumerable.Range(0, articles.Count).Where(i => articles[i].Company == company).ToList();
-        if (indices.Count == 0) return Array.Empty<double>();
-        var pools = indices.GroupBy(i => labels[i])
-            .Select(g => Pool(g.Select(i => articles[i].Vector).ToList()))
-            .ToList();
-        if (pools.Count == 0) return Array.Empty<double>();
-        var mean = new double[pools[0].Length];
-        foreach (var pool in pools)
-            for (int i = 0; i < mean.Length && i < pool.Length; i++) mean[i] += pool[i];
-        for (int i = 0; i < mean.Length; i++) mean[i] /= pools.Count;
-        return mean;
+        var list = units.ToList();
+        var byCompany = new Dictionary<string, List<NarrativeUnit>>(StringComparer.Ordinal);
+        foreach (var group in Enumerable.Range(0, list.Count).GroupBy(i => (list[i].Company, labels[i])))
+        {
+            var members = group.Select(i => list[i].Vector).ToList();
+            var pool = Pool(members);
+            if (pool.Length == 0) continue;
+            if (!byCompany.TryGetValue(group.Key.Company, out var set))
+                byCompany[group.Key.Company] = set = new List<NarrativeUnit>();
+            set.Add(new NarrativeUnit(pool, members.Count));
+        }
+        return byCompany.ToDictionary(
+            kv => kv.Key, kv => (IReadOnlyList<NarrativeUnit>)kv.Value, StringComparer.Ordinal);
     }
 
-    private static (double Target, int Rank) TargetRank(
-        IReadOnlyDictionary<string, double[]> pools, string companyA, string companyB)
+    private static (double Target, double Shared, double Specific, int Rank) TargetRank(
+        IReadOnlyDictionary<string, IReadOnlyList<NarrativeUnit>> narratives,
+        string companyA, string companyB)
     {
-        var keys = pools.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
-        var pairs = new List<(string A, string B, double Similarity)>();
+        var keys = narratives.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var pairs = new List<(string A, string B, NarrativeMatch Match)>();
         for (int i = 0; i < keys.Count; i++)
             for (int j = i + 1; j < keys.Count; j++)
             {
-                if (pools[keys[i]].Length == 0 || pools[keys[j]].Length == 0) continue;
-                pairs.Add((keys[i], keys[j], AnalysisMath.Cosine(pools[keys[i]], pools[keys[j]])));
+                if (narratives[keys[i]].Count == 0 || narratives[keys[j]].Count == 0) continue;
+                pairs.Add((keys[i], keys[j],
+                    NarrativeBestMatch.Compare(narratives[keys[i]], narratives[keys[j]])));
             }
         var ordered = pairs
-            .OrderByDescending(p => p.Similarity)
+            .OrderByDescending(p => p.Match.Overall)
             .ThenBy(p => p.A, StringComparer.Ordinal)
             .ThenBy(p => p.B, StringComparer.Ordinal)
             .ToList();
         var index = ordered.FindIndex(p =>
             (p.A == companyA && p.B == companyB) || (p.A == companyB && p.B == companyA));
-        return index < 0 ? (0, 0) : (ordered[index].Similarity, index + 1);
+        return index < 0
+            ? (0, 0, 1, 0)
+            : (ordered[index].Match.Overall, ordered[index].Match.Shared,
+                ordered[index].Match.Specific, index + 1);
     }
 }
