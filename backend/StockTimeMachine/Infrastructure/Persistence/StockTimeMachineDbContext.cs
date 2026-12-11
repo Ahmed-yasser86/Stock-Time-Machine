@@ -26,6 +26,9 @@ public class StockTimeMachineDbContext : DbContext
     // databases the table needs a live CREATE TABLE (see plan notes).
     public DbSet<FilingSummaryRecord> FilingSummaries => Set<FilingSummaryRecord>();
     public DbSet<PricePoint> PricePoints => Set<PricePoint>();
+    // Cached benchmark closes (SPY, sector SPDR ETFs) for aftermath
+    // adjustment. Provider data, keyed by symbol + trading date.
+    public DbSet<BenchmarkPrice> BenchmarkPrices => Set<BenchmarkPrice>();
     public DbSet<AppUser> AppUsers => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -182,6 +185,17 @@ public class StockTimeMachineDbContext : DbContext
             e.Property(p => p.Low).HasPrecision(18, 4);
             e.Property(p => p.Close).HasPrecision(18, 4);
             e.HasIndex(p => new { p.CompanySymbol, p.Date });
+        });
+
+        // Benchmark cache: one row per symbol + trading day. The composite key
+        // is the natural upsert key; the range read is covered by it.
+        modelBuilder.Entity<BenchmarkPrice>(e =>
+        {
+            e.ToTable("BenchmarkPrices");
+            e.HasKey(p => new { p.BenchmarkSymbol, p.Date });
+            e.Property(p => p.BenchmarkSymbol).HasMaxLength(10);
+            e.Property(p => p.Close).HasPrecision(18, 4);
+            e.HasIndex(p => new { p.BenchmarkSymbol, p.Date });
         });
     }
 }

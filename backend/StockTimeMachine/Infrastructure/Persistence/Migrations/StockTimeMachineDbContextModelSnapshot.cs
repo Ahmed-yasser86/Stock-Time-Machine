@@ -160,6 +160,26 @@ namespace StockTimeMachine.Infrastructure.Persistence.Migrations
                     b.ToTable("ArticleSentiments");
                 });
 
+            modelBuilder.Entity("StockTimeMachine.BenchmarkPrice", b =>
+                {
+                    b.Property<string>("BenchmarkSymbol")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Close")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("BenchmarkSymbol", "Date");
+
+                    b.HasIndex("BenchmarkSymbol", "Date");
+
+                    b.ToTable("BenchmarkPrices", (string)null);
+                });
+
             modelBuilder.Entity("StockTimeMachine.Company", b =>
                 {
                     b.Property<string>("Symbol")

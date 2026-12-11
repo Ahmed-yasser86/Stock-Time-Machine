@@ -418,10 +418,32 @@ export interface HypeFollowedCase {
 }
 
 export interface HypeFollowedSummary {
+  // Variable first→last recorded close (secondary, labeled).
   casesWithReaction: number;
   medianMovePct: number | null;
   observedHighPct: number | null;
   observedLowPct: number | null;
+  // Fixed +N trading-day horizon (primary).
+  horizonTradingDays?: number;
+  casesAtHorizon?: number;
+  medianHorizonMovePct?: number | null;
+  horizonObservedHighPct?: number | null;
+  horizonObservedLowPct?: number | null;
+  casesIncompleteHorizon?: number;
+  // Benchmark adjustment: market-model | market-adjusted | unadjusted | unreliable.
+  adjustmentStatus?: string;
+  casesMarketAdjusted?: number;
+  casesSectorAdjusted?: number;
+  casesMarketModel?: number;
+  medianMarketAdjustedPct?: number | null;
+  medianSectorAdjustedPct?: number | null;
+  medianMarketModelArPct?: number | null;
+  marketBenchmark?: string;
+  sectorBenchmarks?: string[] | null;
+  medianBeta?: number | null;
+  medianR2?: number | null;
+  medianBetaStandardError?: number | null;
+  adjustmentNote?: string | null;
 }
 
 export interface TriggerEvidenceItem {

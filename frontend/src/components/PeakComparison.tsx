@@ -57,15 +57,28 @@ function EvidenceColumn({ label, signal }: { label: 'A' | 'B'; signal: HypeSigna
           </li>
         ))}
       </ul>
-      {signal.followedSummary && signal.followedSummary.casesWithReaction > 0 && (
+      {signal.followedSummary && (signal.followedSummary.casesAtHorizon ?? 0) > 0 && (
         <p className="mt-1 text-fg-dim">
-          Aftermath: median{' '}
-          {signal.followedSummary.medianMovePct === null
+          Aftermath at +{signal.followedSummary.horizonTradingDays ?? 5} trading days: median{' '}
+          {signal.followedSummary.medianHorizonMovePct === null ||
+          signal.followedSummary.medianHorizonMovePct === undefined
             ? '—'
-            : `${signal.followedSummary.medianMovePct.toFixed(2)}%`}{' '}
-          over {signal.followedSummary.casesWithReaction} historical case(s).
+            : `${signal.followedSummary.medianHorizonMovePct.toFixed(2)}%`}{' '}
+          over {signal.followedSummary.casesAtHorizon} historical case(s) ·{' '}
+          {signal.followedSummary.adjustmentStatus ?? 'unadjusted'} vs{' '}
+          {signal.followedSummary.marketBenchmark ?? 'SPY'}.
         </p>
       )}
+      {signal.followedSummary && (signal.followedSummary.casesAtHorizon ?? 0) === 0 &&
+        signal.followedSummary.casesWithReaction > 0 && (
+          <p className="mt-1 text-fg-dim">
+            No full horizon; variable-window median{' '}
+            {signal.followedSummary.medianMovePct === null
+              ? '—'
+              : `${signal.followedSummary.medianMovePct.toFixed(2)}%`}{' '}
+            over {signal.followedSummary.casesWithReaction} case(s).
+          </p>
+        )}
     </div>
   );
 }

@@ -152,15 +152,57 @@ export function SignalCard({
               Observed in past cases — never a forecast. Realized prices only; nothing here
               predicts this peak. This is not investment advice.
             </p>
-            {signal.followedSummary && signal.followedSummary.casesWithReaction > 0 && (
-              <p className="text-sm">
-                Across {signal.followedSummary.casesWithReaction} historical cases: median realized
-                move over recorded closes {formatSignedPct(signal.followedSummary.medianMovePct)}; observed
-                range {formatSignedPct(signal.followedSummary.observedLowPct)} to{' '}
-                {formatSignedPct(signal.followedSummary.observedHighPct)}. These are historical
-                outcomes, not a forecast for the current case.
-              </p>
+            {signal.followedSummary && (signal.followedSummary.casesAtHorizon ?? 0) > 0 && (
+              <div className="space-y-1 text-sm">
+                <p>
+                  Across {signal.followedSummary.casesAtHorizon} historical cases at{' '}
+                  +{signal.followedSummary.horizonTradingDays ?? 5} trading days: median{' '}
+                  {formatSignedPct(signal.followedSummary.medianHorizonMovePct)}; observed range{' '}
+                  {formatSignedPct(signal.followedSummary.horizonObservedLowPct)} to{' '}
+                  {formatSignedPct(signal.followedSummary.horizonObservedHighPct)}.
+                </p>
+                <p className="text-xs text-fg-dim">
+                  Adjustment: {signal.followedSummary.adjustmentStatus ?? 'unadjusted'} against{' '}
+                  {signal.followedSummary.marketBenchmark ?? 'SPY'}
+                  {signal.followedSummary.sectorBenchmarks && signal.followedSummary.sectorBenchmarks.length > 0
+                    ? ` / ${signal.followedSummary.sectorBenchmarks.join(', ')}`
+                    : ''}
+                  .
+                  {signal.followedSummary.medianMarketAdjustedPct != null
+                    ? ` Market-adjusted median ${formatSignedPct(signal.followedSummary.medianMarketAdjustedPct)}.`
+                    : ''}
+                  {signal.followedSummary.medianSectorAdjustedPct != null
+                    ? ` Sector-adjusted median ${formatSignedPct(signal.followedSummary.medianSectorAdjustedPct)}.`
+                    : ''}
+                  {signal.followedSummary.medianMarketModelArPct != null
+                    ? ` Market-model abnormal median ${formatSignedPct(signal.followedSummary.medianMarketModelArPct)} (beta ${signal.followedSummary.medianBeta?.toFixed(2) ?? '—'}, R² ${signal.followedSummary.medianR2?.toFixed(2) ?? '—'}).`
+                    : ''}
+                </p>
+                {signal.followedSummary.adjustmentNote && (
+                  <p className="text-xs text-fg-dim">{signal.followedSummary.adjustmentNote}</p>
+                )}
+                {signal.followedSummary.casesWithReaction > 0 && (
+                  <p className="text-xs text-fg-dim">
+                    Secondary, variable window (first→last recorded close; not comparable across
+                    cases): median {formatSignedPct(signal.followedSummary.medianMovePct)} over{' '}
+                    {signal.followedSummary.casesWithReaction} case(s), range{' '}
+                    {formatSignedPct(signal.followedSummary.observedLowPct)} to{' '}
+                    {formatSignedPct(signal.followedSummary.observedHighPct)}.
+                  </p>
+                )}
+              </div>
             )}
+            {signal.followedSummary &&
+              (signal.followedSummary.casesAtHorizon ?? 0) === 0 &&
+              signal.followedSummary.casesWithReaction > 0 && (
+                <p className="text-sm">
+                  No case has a full +{signal.followedSummary.horizonTradingDays ?? 5} trading-day
+                  horizon; the variable-window median is{' '}
+                  {formatSignedPct(signal.followedSummary.medianMovePct)} over{' '}
+                  {signal.followedSummary.casesWithReaction} case(s). Incomplete cases are never
+                  padded.
+                </p>
+              )}
             <div>
               <Button
                 variant="outline"
