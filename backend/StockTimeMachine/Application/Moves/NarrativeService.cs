@@ -690,7 +690,17 @@ public class NarrativeService : INarrativeService
                 }
             return new CrossThreadResult
             {
-                Pairs = pairs.OrderByDescending(p => p.Similarity).Take(MaxPairs).ToList(),
+                // Max-pair cosine is the candidate gate only: one hot article
+                // pair can lift it while the threads as wholes are unrelated.
+                // Rank by cross-thread mean, and keep pairs touching a
+                // singleton thread in a provisional tail — a singleton has no
+                // cross-thread mean distinct from its single pair, so ordering
+                // it by max would present noise as a relationship.
+                Pairs = pairs
+                    .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
+                    .ThenByDescending(p => p.MeanSimilarity)
+                    .ThenByDescending(p => p.Similarity)
+                    .Take(MaxPairs).ToList(),
                 DuplicatePairsSkipped = duplicates,
             };
         }

@@ -43,6 +43,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
       ...options,
     });
   } catch {
+    if (options?.signal?.aborted) {
+      throw new ApiError('The request was cancelled.', 499, null);
+    }
     throw new ApiError('The investigation service is unreachable. Check that the backend is running and try again.', 0, null);
   }
 
@@ -81,10 +84,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
     }),
-  moves: (symbol: string, date: string, newsSource?: NewsSource) =>
+  moves: (symbol: string, date: string, newsSource?: NewsSource, signal?: AbortSignal) =>
     request<MovesResponse>(
       `/api/timemachine/moves?symbol=${encodeURIComponent(symbol)}&date=${encodeURIComponent(date)}` +
         (newsSource ? `&newsSource=${encodeURIComponent(newsSource)}` : ''),
+      { signal },
     ),
   narratives: (symbol: string, date: string, newsSource?: NewsSource) =>
     request<NarrativesResponse>(

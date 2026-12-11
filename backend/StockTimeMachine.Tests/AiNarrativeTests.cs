@@ -597,6 +597,49 @@ public class AiNarrativeTests
     }
 
     [Fact]
+    public async Task CrossThreadSimilarity_SingletonThreadsRankAfterMultiArticleThreads()
+    {
+        // AAA {a1=(0.6,0.8), a2=(0.8,0.6)} one cluster (cos 0.96) and a1b
+        // singleton a3=(0,0,1). BBB {b1=(0,1,0), b2=(0,0.8,0.6)} one cluster
+        // (cos 0.8) and singleton b3=(0.2,0,0.98).
+        // Multi pair: max 0.80, mean 0.63. Singleton pair: max = mean 0.98.
+        // Ranking by max alone would put the singleton first; a singleton has
+        // no cross-thread mean distinct from its one pair, so it must stay in
+        // the provisional tail behind pairs whose threads both have depth.
+        var db = NewDb();
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+        await repo.StoreNews("AAA", new[]
+        {
+            Doc("a1", "AAA", "Alpha one", "2020-01-10"),
+            Doc("a2", "AAA", "Alpha two", "2020-01-11"),
+            Doc("a3", "AAA", "Alpha three", "2020-01-12"),
+        });
+        await repo.StoreNews("BBB", new[]
+        {
+            Doc("b1", "BBB", "Beta one", "2020-01-10"),
+            Doc("b2", "BBB", "Beta two", "2020-01-11"),
+            Doc("b3", "BBB", "Beta three", "2020-01-12"),
+        });
+        var sut = CrossSut(db, new ScriptedGeminiStub(new[]
+        {
+            new float[] { 0.6f, 0.8f, 0f }, new float[] { 0.8f, 0.6f, 0f }, new float[] { 0f, 0f, 1f },
+            new float[] { 0f, 1f, 0f }, new float[] { 0f, 0.8f, 0.6f }, new float[] { 0.2f, 0f, 0.98f },
+        }));
+
+        var result = await sut.CrossThreadSimilarity(
+            new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        Assert.Equal(2, result.Pairs.Count);
+        var first = result.Pairs[0];
+        Assert.True(first.AMembers.Count > 1 && first.BMembers.Count > 1);
+        var last = result.Pairs[^1];
+        Assert.Equal(1, Math.Min(last.AMembers.Count, last.BMembers.Count));
+        // The singleton's max-pair score is higher than the multi pair's mean:
+        // the order proves the singleton is not ranked by max-pair cosine.
+        Assert.True(last.Similarity > first.MeanSimilarity);
+    }
+
+    [Fact]
     public async Task CrossThreadSimilarity_MatchIgnoresRepresentativeTitles()
     {
         // The longest titles (representatives) are a cold pair (cos 0.6);
