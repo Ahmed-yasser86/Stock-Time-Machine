@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using StockTimeMachine;
 
@@ -19,7 +19,7 @@ var prices = Corpus.ReadPrices(Path.Combine(corpusDir, "prices.csv"));
 var embeddings = Corpus.ReadEmbeddings(Path.Combine(corpusDir, "embeddings.txt"));
 var window = Corpus.ReadWindow(Path.Combine(corpusDir, "moves_live.json"));
 
-// ---- SCI-008: classic z vs robust (median/MAD) z on the same windows ----
+// ---- classic z vs robust (median/MAD) z on the same windows ----
 var robustPerSymbol = prices
     .OrderBy(kv => kv.Key, StringComparer.Ordinal)
     .Select(kv => (Symbol: kv.Key, Result: RobustMoveDetection.Compare(kv.Value.OrderBy(p => p.Date).ToList())))
@@ -46,7 +46,7 @@ var robust = new
     }).ToList(),
 };
 
-// ---- SCI-006: regime overlap against i.i.d. and circular-block nulls ----
+// ---- regime overlap against i.i.d. and circular-block nulls ----
 var regimes = prices.ToDictionary(
     kv => kv.Key,
     kv => RegimeClassifier.Classify(kv.Value.OrderBy(p => p.Date).ToList()));
@@ -78,7 +78,7 @@ var regimeSummary = new
         : null,
 };
 
-// ---- SCI-007: uncertainty-weight sensitivity over real rolling windows ----
+// ---- uncertainty-weight sensitivity over real rolling windows ----
 var uncertaintyWindows = UncertaintyWeightSensitivity.RollingInputs(window);
 var sensitivity = UncertaintyWeightSensitivity.Run(uncertaintyWindows, latinSamples: 1000, seed: Seed);
 var liveComponents = window.Uncertainty?.Components ?? new List<UncertaintyComponent>();
@@ -105,7 +105,7 @@ var sensitivitySummary = new
     LatinMaxScoreRange = sensitivity.LatinMaxScoreRange,
 };
 
-// ---- SCI-015: cosine calibration per representation ----
+// ---- cosine calibration per representation ----
 var articleUnits = embeddings
     .Select(e => (Group: e.Symbol, Vector: AnalysisMath.Unit(e.Vector)))
     .ToList();
@@ -146,7 +146,7 @@ var cosineCalibrations = new[]
     Percentile085 = Math.Round(c.PercentileOf085, 4),
 }).ToList();
 
-// ---- SCI-002: resemblance permutation null + temporal split (diagnostic) ----
+// ---- resemblance permutation null + temporal split (diagnostic) ----
 var articleResemblanceUnits = embeddings
     .Select(e => new ResemblanceUnit(e.Id, AnalysisMath.Unit(e.Vector), e.Symbol, null))
     .ToList();

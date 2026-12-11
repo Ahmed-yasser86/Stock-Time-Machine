@@ -1,4 +1,4 @@
-namespace StockTimeMachine;
+﻿namespace StockTimeMachine;
 
 // One resemblance unit: a case/article vector plus the membership label that
 // the permutation null shuffles and, when known, its peak date for the
@@ -25,7 +25,7 @@ public sealed record TemporalSplitResult(
     double EvaluationRate,
     double TargetRate);
 
-// SCI-002 diagnostic. Signal membership (a case's pattern/company/thread
+// Resemblance diagnostic. Signal membership (a case's pattern/company/thread
 // label) is shuffled while preserving its marginals; the null distribution of
 // pair similarities then says what a cosine threshold admits when membership
 // carries no information. The temporal split calibrates a cut on earlier

@@ -1,10 +1,10 @@
-using Xunit;
+﻿using Xunit;
 using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// SCI-008: robust (median/MAD) z beside the classic mean/SD z on the same
-// windows; SCI-006: regime agreement against i.i.d. and circular-block nulls.
+// robust (median/MAD) z beside the classic mean/SD z on the same
+// windows; regime agreement against i.i.d. and circular-block nulls.
 public class ScientificAnalysisDetectionTests
 {
     private static List<PricePoint> Series(IEnumerable<(decimal Close, long Volume)> rows, decimal high, decimal low)

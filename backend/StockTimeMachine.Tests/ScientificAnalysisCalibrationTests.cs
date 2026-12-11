@@ -1,14 +1,13 @@
-using Xunit;
+﻿using Xunit;
 using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// SCI-007: uncertainty-weight sensitivity (+/-25% one-at-a-time and seeded
-// Latin hypercube); SCI-015: cosine threshold calibration per representation;
-// SCI-002: resemblance permutation null and a temporal calibration split.
+// uncertainty-weight sensitivity (+/-25% one-at-a-time and seeded
+// Latin hypercube); cosine threshold calibration per representation;
+// resemblance permutation null and a temporal calibration split.
 public class ScientificAnalysisCalibrationTests
 {
-    // ---- SCI-007 -------------------------------------------------------
 
     [Fact]
     public void UncertaintyScore_ReproducesTheProductionComposite()
@@ -96,7 +95,6 @@ public class ScientificAnalysisCalibrationTests
         });
     }
 
-    // ---- SCI-015 -------------------------------------------------------
 
     private static double[] Axis(int dimensions, int axis, double noise, SeededRandom rng)
     {
@@ -141,7 +139,6 @@ public class ScientificAnalysisCalibrationTests
         Assert.Equal(one, two);
     }
 
-    // ---- SCI-002 -------------------------------------------------------
 
     [Fact]
     public void ResemblanceNull_ThresholdPercentileAndFpr_AreConsistent()

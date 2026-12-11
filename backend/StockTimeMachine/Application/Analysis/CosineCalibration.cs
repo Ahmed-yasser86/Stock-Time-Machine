@@ -1,4 +1,4 @@
-namespace StockTimeMachine;
+﻿namespace StockTimeMachine;
 
 // One representation level (article, thread, case) calibrated against a
 // cross-group null. All rates are shares of the null pair distribution.
@@ -20,7 +20,7 @@ public sealed record RepresentationCalibration(
     double PercentileOf085,
     double ObservedMedian);
 
-// SCI-015 diagnostic: a raw cosine cut is only comparable within one
+// Calibration diagnostic: a raw cosine cut is only comparable within one
 // representation, and only if we know what that cut admits by chance. The
 // null is the cross-group pair distribution (pairs from different companies /
 // threads), i.e. unrelated content at the same representation level. The
