@@ -312,6 +312,12 @@ if (!builder.Environment.IsEnvironment("Testing"))
     }
 }
 
+// One correlation id per request, plus trace activity and request metrics.
+// Registered outermost so every response (including errors) carries the id.
+app.UseMiddleware<CorrelationIdMiddleware>();
+// One structured completion line per request (method, path, status, elapsed),
+// carrying the same correlation id.
+app.UseSerilogRequestLogging();
 // Behind a TLS-terminating ingress the original scheme arrives in
 // X-Forwarded-Proto. Honor it only when the deployment declares a trusted
 // ingress (opt-in), and only from configured proxies: the headers are
