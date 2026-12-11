@@ -76,7 +76,7 @@ if (args.Length > 0 && args[0] == "--structural")
     File.WriteAllText(structuralOutput, structuralJson);
     Console.WriteLine(structuralJson);
     Console.WriteLine($"\nwritten: {structuralOutput}");
-    return;
+    return 0;
 }
 
 var prices = Corpus.ReadPrices(Path.Combine(corpusDir, "prices.csv"));
