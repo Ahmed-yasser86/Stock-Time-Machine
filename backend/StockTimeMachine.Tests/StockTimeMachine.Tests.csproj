@@ -26,6 +26,7 @@
     <ProjectReference Include="..\StockTimeMachine\StockTimeMachine.csproj" />
     <ProjectReference Include="..\StockTimeMachine.Web\StockTimeMachine.Web.csproj" />
     <ProjectReference Include="..\StockTimeMachine.SignalReferenceStudy\StockTimeMachine.SignalReferenceStudy.csproj" />
+    <ProjectReference Include="..\StockTimeMachine.Analysis\StockTimeMachine.Analysis.csproj" />
   </ItemGroup>
 
 </Project>

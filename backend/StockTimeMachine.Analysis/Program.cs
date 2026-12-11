@@ -10,6 +10,9 @@ using StockTimeMachine;
 //
 // Usage: dotnet run --project backend/StockTimeMachine.Analysis -- <corpusDir> [outputJson]
 
+if (args.Length > 0 && string.Equals(args[0], "eventstudy", StringComparison.Ordinal))
+    return StockTimeMachine.Analysis.EventStudy.EventStudyRunner.Run(args[1..]);
+
 var corpusDir = args.Length > 0 ? args[0] : Environment.GetEnvironmentVariable("STM_ANALYSIS_CORPUS") ?? ".";
 var outputPath = args.Length > 1 ? args[1] : Path.Combine(corpusDir, "analysis-results.json");
 const ulong Seed = 20261211;
@@ -218,6 +221,7 @@ var report = new
 File.WriteAllText(outputPath, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine($"\nwritten: {outputPath}");
+return 0;
 
 // ---- corpus readers -------------------------------------------------
 
