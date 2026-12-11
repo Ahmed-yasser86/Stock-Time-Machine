@@ -192,7 +192,7 @@ public class InvestigationJobTests
         Assert.Equal(JobStatuses.Complete, second!.Status);
     }
 
-    // PERF-005: the backfill enumerates jobs in bounded pages without the
+    // The backfill enumerates jobs in bounded pages without the
     // stage graph, in a stable order the caller can advance through.
     [Fact]
     public async Task ListForBackfillAsync_PagesInKeyOrderWithoutStages()

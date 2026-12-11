@@ -6,7 +6,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// PERF-004: the signals request must read supporters from a persisted signal
+// The signals request must read supporters from a persisted signal
 // index instead of loading and re-evaluating the whole registry. These tests
 // pin the index's correctness against the full-scan oracle and its lifecycle
 // (written on save, rebuilt by backfill, version-aware).

@@ -13,7 +13,7 @@ using StockTimeMachine;
 
 namespace StockTimeMachine.Tests;
 
-// SEC-001: local accounts, PBKDF2 password storage, HS256 JWTs, and the
+// Local accounts, PBKDF2 password storage, HS256 JWTs, and the
 // private-by-default API policy. The contract suite runs with auth disabled;
 // this suite runs it enabled against an isolated in-memory database.
 public class AuthTests : IClassFixture<AuthTests.Factory>

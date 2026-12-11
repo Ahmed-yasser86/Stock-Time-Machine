@@ -50,7 +50,7 @@ builder.Services.AddRateLimiter(options =>
     // Inbound throttle for the whole API surface: without it any client can
     // hammer the expensive endpoints (and the shared provider quotas).
     var permit = int.TryParse(builder.Configuration["RateLimiting:PermitLimit"], out var p) && p > 0 ? p : 120;
-    // Per principal once authenticated (SEC-002), per IP otherwise.
+    // Per principal once authenticated, per IP otherwise.
     options.AddPolicy("api", context =>
     {
         var partition = context.User.Identity?.IsAuthenticated == true
