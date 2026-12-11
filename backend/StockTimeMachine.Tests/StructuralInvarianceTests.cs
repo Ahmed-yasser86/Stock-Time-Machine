@@ -128,11 +128,54 @@ public class StructuralInvarianceTests
     }
 
     [Fact]
-    public void DuplicateImpact_ShowsRawInflation_AndDedupRecoversUniqueStructure()
+    public void DuplicateImpact_NearDuplicates_ExposeTheTwoDedupRules()
     {
         var unique = StructuralInvariance.SyntheticCorpus(perCompany: 6, noise: 0.2, seed: 5);
         var withDuplicates = unique.ToList();
-        // Near-exact copies of one article per company.
+        // Near-duplicate copies (cosine above the 0.9995 threshold but not
+        // byte-identical), so near-duplicate dedup and exact-identity dedup are
+        // genuinely different rules.
+        var firstA = unique.First(a => a.Company == "A").Vector;
+        var firstB = unique.First(a => a.Company == "B").Vector;
+        static float[] Near(float[] v, float delta)
+        {
+            var copy = (float[])v.Clone();
+            copy[0] += delta;
+            return copy;
+        }
+        for (int i = 0; i < 3; i++) withDuplicates.Add(("A", Near(firstA, 0.0005f)));
+        for (int i = 0; i < 2; i++) withDuplicates.Add(("B", Near(firstB, 0.0005f)));
+
+        var impact = StructuralInvariance.DuplicateImpact(withDuplicates, companyA: "A", companyB: "B");
+
+        Assert.Equal(withDuplicates.Count, impact.Articles);
+        Assert.Equal(unique.Count, impact.NearDuplicateUnique);
+        // Byte-identity keeps near copies that differ from their source (the
+        // copies are identical to each other, so they collapse among themselves),
+        // so it retains strictly more than the cosine rule.
+        Assert.True(impact.ExactUnique > impact.NearDuplicateUnique);
+        Assert.Equal(5, impact.DuplicatesRemoved);
+        // A near-duplicate joins its source thread; one lying between threads
+        // can also bridge them, so the raw thread count is NOT invariant (the
+        // runner corpus shows 7 raw vs 8 deduplicated). Only the deduplicated
+        // count is bounded by the unique article count.
+        Assert.True(impact.ThreadsNearDedup <= impact.NearDuplicateUnique);
+        Assert.True(impact.RawMass > impact.NearDedupMass);
+        // Exact identity removes the copies that are identical to each other but
+        // not those that differ from their source, so the raw corpus still
+        // exceeds that baseline.
+        Assert.True(impact.MassInflation > 0);
+        // The exact columns come from an independent byte-identity rule, not
+        // from the near-duplicate dedup: for near (not exact) duplicates the
+        // two rules must disagree. The old tautology could not satisfy this.
+        Assert.True(Math.Abs(impact.TargetSimilarityNearDedup - impact.TargetSimilarityExactUnique) > 1e-9);
+    }
+
+    [Fact]
+    public void DuplicateImpact_ExactCopies_AgreeAcrossBothDedupRules()
+    {
+        var unique = StructuralInvariance.SyntheticCorpus(perCompany: 6, noise: 0.2, seed: 5);
+        var withDuplicates = unique.ToList();
         var firstA = unique.First(a => a.Company == "A").Vector;
         var firstB = unique.First(a => a.Company == "B").Vector;
         for (int i = 0; i < 3; i++) withDuplicates.Add(("A", firstA));
@@ -140,16 +183,16 @@ public class StructuralInvarianceTests
 
         var impact = StructuralInvariance.DuplicateImpact(withDuplicates, companyA: "A", companyB: "B");
 
-        Assert.Equal(withDuplicates.Count, impact.Articles);
-        Assert.Equal(unique.Count, impact.Unique);
-        Assert.Equal(5, impact.Duplicates);
-        // Duplicates merge into existing threads, so they do not create threads...
-        Assert.Equal(impact.ThreadsDedup, impact.ThreadsRaw);
-        // ...but they do inflate the raw within-cluster pair mass, which dedup removes.
-        Assert.True(impact.RawMass > impact.DedupMass);
-        Assert.Equal(impact.DedupMass, impact.UniqueMass, 12);
+        // For exact copies the cosine rule and the byte-identity rule must agree
+        // exactly: this is the cross-check that the two columns are not the same
+        // computation under different names.
+        Assert.Equal(unique.Count, impact.NearDuplicateUnique);
+        Assert.Equal(unique.Count, impact.ExactUnique);
+        Assert.Equal(impact.NearDedupMass, impact.ExactUniqueMass, 12);
+        Assert.Equal(impact.TargetSimilarityNearDedup, impact.TargetSimilarityExactUnique, 12);
+        // ...and the raw corpus is still inflated relative to the unique set.
+        Assert.True(impact.RawMass > impact.ExactUniqueMass);
         Assert.True(impact.MassInflation > 0);
-        Assert.Equal(impact.TargetSimilarityUnique, impact.TargetSimilarityDedup, 12);
     }
 
     [Fact]

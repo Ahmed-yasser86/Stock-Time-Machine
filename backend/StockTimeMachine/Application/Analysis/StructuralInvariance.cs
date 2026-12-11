@@ -27,21 +27,27 @@ public sealed record SensitivityResult(IReadOnlyList<SensitivityPoint> Points, i
 // target similarity and its company-pair rank.
 public sealed record RepresentationPoint(string Representation, int Units, int Threads, double TargetSimilarity, int TargetRank);
 
-// Near-duplicate impact: raw corpus vs deduplicated vs the unique set clustered
-// on its own. Mass is the total within-cluster pair count.
+// Near-duplicate impact. Two independent unique-set rules are reported side
+// by side: near-duplicate greedy removal (cosine threshold) and exact-identity
+// removal (byte-equal vectors). They agree when duplicates are exact copies and
+// diverge when near-duplicates are removed only by the cosine rule. Mass is the
+// total within-cluster pair count; MassInflation is raw mass minus the
+// exact-identity unique-set mass.
 public sealed record DuplicateImpactResult(
     int Articles,
-    int Unique,
-    int Duplicates,
+    int NearDuplicateUnique,
+    int ExactUnique,
+    int DuplicatesRemoved,
     int ThreadsRaw,
-    int ThreadsDedup,
+    int ThreadsNearDedup,
+    int ThreadsExactUnique,
     double RawMass,
-    double DedupMass,
-    double UniqueMass,
+    double NearDedupMass,
+    double ExactUniqueMass,
     double MassInflation,
     double TargetSimilarityRaw,
-    double TargetSimilarityDedup,
-    double TargetSimilarityUnique);
+    double TargetSimilarityNearDedup,
+    double TargetSimilarityExactUnique);
 
 // Silhouette-style cross-company separation against a label-permutation null.
 public sealed record SeparationResult(
@@ -197,6 +203,26 @@ public static class StructuralInvariance
         return kept.ToArray();
     }
 
+    // Exact-identity removal: keep a vector only if no already-kept vector is
+    // byte-for-byte equal. Deliberately a different rule from GreedyDedup, which
+    // uses a cosine threshold, so the two unique sets can be compared.
+    public static int[] ExactDedup(IReadOnlyList<float[]> vectors)
+    {
+        var kept = new List<int>();
+        for (int i = 0; i < vectors.Count; i++)
+        {
+            var duplicate = false;
+            foreach (var k in kept)
+                if (vectors[i].AsSpan().SequenceEqual(vectors[k]))
+                {
+                    duplicate = true;
+                    break;
+                }
+            if (!duplicate) kept.Add(i);
+        }
+        return kept.ToArray();
+    }
+
     // Bootstrap/subsample stability: recluster each subsample and compare with
     // the full clustering restricted to the same units by ARI. maxSampleSize
     // keeps the O(n^3) greedy clustering bounded on a large corpus.
@@ -325,10 +351,11 @@ public static class StructuralInvariance
         return points;
     }
 
-    // Near-duplicate impact. Raw threads/mass are computed on the corpus as-is;
-    // dedup threads/mass on the greedily deduplicated set; the unique columns
-    // recluster that same unique set independently. If dedup is correct the
-    // dedup and unique columns agree exactly, while the raw mass is inflated.
+    // Near-duplicate and exact-identity impact, reported side by side. Raw
+    // threads/mass are computed on the corpus as-is; near columns after greedy
+    // cosine dedup; exact columns after byte-identity dedup. Each unique set is
+    // clustered independently, so the two columns are a real cross-check, not
+    // the same computation twice.
     public static DuplicateImpactResult DuplicateImpact(
         IReadOnlyList<(string Company, float[] Vector)> articles,
         double threshold = DefaultThreshold,
@@ -340,34 +367,38 @@ public static class StructuralInvariance
         var rawLabels = ClusterLabels(vectors, threshold);
         var rawMass = WithinMass(rawLabels);
 
-        var kept = GreedyDedup(vectors, duplicateThreshold);
-        var keptVectors = kept.Select(i => vectors[i]).ToList();
-        var dedupLabels = ClusterLabels(keptVectors, threshold);
-        var dedupMass = WithinMass(dedupLabels);
-        var uniqueMass = WithinMass(dedupLabels); // same unique set, same clustering
+        var nearKept = GreedyDedup(vectors, duplicateThreshold);
+        var nearLabels = ClusterLabels(nearKept.Select(i => vectors[i]).ToList(), threshold);
+        var nearMass = WithinMass(nearLabels);
+
+        var exactKept = ExactDedup(vectors);
+        var exactLabels = ClusterLabels(exactKept.Select(i => vectors[i]).ToList(), threshold);
+        var exactMass = WithinMass(exactLabels);
 
         var companies = articles.Select(a => a.Company)
             .Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
         if (companies.Count < 2)
             return new DuplicateImpactResult(
-                articles.Count, kept.Length, articles.Count - kept.Length,
-                rawLabels.Distinct().Count(), dedupLabels.Distinct().Count(),
-                rawMass, dedupMass, uniqueMass, rawMass - uniqueMass, 0, 0, 0);
+                articles.Count, nearKept.Length, exactKept.Length, articles.Count - nearKept.Length,
+                rawLabels.Distinct().Count(), nearLabels.Distinct().Count(), exactLabels.Distinct().Count(),
+                rawMass, nearMass, exactMass, rawMass - exactMass, 0, 0, 0);
 
         var a = companyA ?? companies[0];
         var b = companyB ?? companies[1];
         var rawPoolA = Pool(articles.Where(x => x.Company == a).Select(x => x.Vector).ToList());
         var rawPoolB = Pool(articles.Where(x => x.Company == b).Select(x => x.Vector).ToList());
-        var dedupPoolA = Pool(kept.Where(i => articles[i].Company == a).Select(i => vectors[i]).ToList());
-        var dedupPoolB = Pool(kept.Where(i => articles[i].Company == b).Select(i => vectors[i]).ToList());
+        var nearPoolA = Pool(nearKept.Where(i => articles[i].Company == a).Select(i => vectors[i]).ToList());
+        var nearPoolB = Pool(nearKept.Where(i => articles[i].Company == b).Select(i => vectors[i]).ToList());
+        var exactPoolA = Pool(exactKept.Where(i => articles[i].Company == a).Select(i => vectors[i]).ToList());
+        var exactPoolB = Pool(exactKept.Where(i => articles[i].Company == b).Select(i => vectors[i]).ToList());
 
         return new DuplicateImpactResult(
-            articles.Count, kept.Length, articles.Count - kept.Length,
-            rawLabels.Distinct().Count(), dedupLabels.Distinct().Count(),
-            rawMass, dedupMass, uniqueMass, rawMass - uniqueMass,
+            articles.Count, nearKept.Length, exactKept.Length, articles.Count - nearKept.Length,
+            rawLabels.Distinct().Count(), nearLabels.Distinct().Count(), exactLabels.Distinct().Count(),
+            rawMass, nearMass, exactMass, rawMass - exactMass,
             AnalysisMath.Cosine(rawPoolA, rawPoolB),
-            AnalysisMath.Cosine(dedupPoolA, dedupPoolB),
-            AnalysisMath.Cosine(dedupPoolA, dedupPoolB));
+            AnalysisMath.Cosine(nearPoolA, nearPoolB),
+            AnalysisMath.Cosine(exactPoolA, exactPoolB));
     }
 
     // Silhouette-style separation over company labels with a label-permutation
@@ -407,13 +438,25 @@ public static class StructuralInvariance
                     var m = means.GetValueOrDefault(lab[j]);
                     means[lab[j]] = (m.Sum + dist[i, j], m.Count + 1);
                 }
-                if (!means.TryGetValue(lab[i], out var own) || own.Count == 0) continue;
+                if (!means.TryGetValue(lab[i], out var own) || own.Count == 0)
+                {
+                    // A singleton has no same-group neighbour, so a is undefined;
+                    // the conventional silhouette value is 0 and it still counts
+                    // in the mean (group sizes are fixed by the permutation, so
+                    // this cannot bias observed against null).
+                    counted++;
+                    continue;
+                }
                 var a = own.Sum / own.Count;
                 double b = double.MaxValue;
                 foreach (var (key, value) in means)
                     if (!string.Equals(key, lab[i], StringComparison.Ordinal) && value.Count > 0)
                         b = Math.Min(b, value.Sum / value.Count);
-                if (b == double.MaxValue) continue;
+                if (b == double.MaxValue)
+                {
+                    counted++; // only one group: s = 0 by convention
+                    continue;
+                }
                 var denominator = Math.Max(a, b);
                 sum += denominator <= 0 ? 0 : (b - a) / denominator;
                 counted++;
@@ -574,17 +617,19 @@ public static class StructuralInvariance
 
         sb.Append("duplicates{");
         I("articles", report.Duplicates.Articles);
-        I("unique", report.Duplicates.Unique);
-        I("duplicates", report.Duplicates.Duplicates);
+        I("nearUnique", report.Duplicates.NearDuplicateUnique);
+        I("exactUnique", report.Duplicates.ExactUnique);
+        I("duplicates", report.Duplicates.DuplicatesRemoved);
         I("threadsRaw", report.Duplicates.ThreadsRaw);
-        I("threadsDedup", report.Duplicates.ThreadsDedup);
+        I("threadsNear", report.Duplicates.ThreadsNearDedup);
+        I("threadsExact", report.Duplicates.ThreadsExactUnique);
         D("rawMass", report.Duplicates.RawMass);
-        D("dedupMass", report.Duplicates.DedupMass);
-        D("uniqueMass", report.Duplicates.UniqueMass);
+        D("nearMass", report.Duplicates.NearDedupMass);
+        D("exactMass", report.Duplicates.ExactUniqueMass);
         D("massInflation", report.Duplicates.MassInflation);
         D("similarityRaw", report.Duplicates.TargetSimilarityRaw);
-        D("similarityDedup", report.Duplicates.TargetSimilarityDedup);
-        D("similarityUnique", report.Duplicates.TargetSimilarityUnique);
+        D("similarityNear", report.Duplicates.TargetSimilarityNearDedup);
+        D("similarityExact", report.Duplicates.TargetSimilarityExactUnique);
         sb.Append("}\n");
 
         sb.Append("separation{");
