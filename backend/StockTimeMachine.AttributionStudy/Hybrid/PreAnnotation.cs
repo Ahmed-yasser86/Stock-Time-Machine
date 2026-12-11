@@ -59,7 +59,7 @@ public static class PreAnnotationSchema
             sb.AppendLine($"- provenance_evidence: {string.Join("; ", item.ProvenanceEvidence)}");
         sb.AppendLine();
         sb.AppendLine("Rules:");
-        sb.AppendLine("- Every evidence quote must be copied verbatim from one of the fields above.");
+        sb.AppendLine("- Every evidence quote must be copied verbatim (case-sensitive) from one of the fields above.");
         sb.AppendLine("- A yes or no answer needs at least one quote; uncertain needs a rationale.");
         sb.AppendLine("- Do not use prices, returns or anything after the event; none are supplied.");
         sb.AppendLine();
@@ -175,9 +175,12 @@ public static class PreAnnotationSchema
                             continue;
                         }
                         var text = FieldText(item, field);
-                        if (text.IndexOf(quote, StringComparison.OrdinalIgnoreCase) < 0)
+                        // Strictly verbatim: a paraphrase or a case change is not
+                        // evidence, and the reviewer must be able to find it.
+                        if (text.IndexOf(quote, StringComparison.Ordinal) < 0)
                         {
-                            evidenceErrors.Add($"the quote is not in the packet field '{field}'");
+                            evidenceErrors.Add(
+                                $"the quote is not verbatim in the packet field '{field}' (case-sensitive)");
                             continue;
                         }
                         evidence.Add(new EvidenceQuote(field, quote));

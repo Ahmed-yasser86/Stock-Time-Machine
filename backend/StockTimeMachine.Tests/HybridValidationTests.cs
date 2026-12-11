@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using StockTimeMachine.AttributionStudy;
 using Xunit;
@@ -86,7 +88,8 @@ public class HybridValidationTests
         ReviewPacketExporter.Build(
             RegistrySnapshot.Parse(RegistryJson(Detail("AAA", Peak), Detail("BBB", Peak))),
             target,
-            seed);
+            seed,
+            CaseIndex.CreateNew());
 
     // ------------------------------------------------------------ exporter
 
@@ -154,6 +157,53 @@ public class HybridValidationTests
             roundTrip.Items.Select(i => string.Join(";", i.ProvenanceEvidence)));
     }
 
+    // ------------------------------------------------------------ blinding
+
+    [Fact]
+    public void CaseIds_DoNotRevealThePeakDate_ByEnumeration()
+    {
+        var cases = RegistrySnapshot.Parse(RegistryJson(Detail("AAA", Peak)));
+        var index = CaseIndex.CreateNew();
+        var packet = ReviewPacketExporter.Build(cases, 100, "seed-1", index);
+        var caseId = packet.Items.First().CaseId;
+
+        // The reported attack: registry ids are SYMBOL:yyyy-MM-dd, so an unkeyed
+        // hash of the id can be brute-forced over a date range. No candidate date
+        // may reproduce the exported id.
+        for (var date = Peak.AddDays(-500); date <= Peak.AddDays(500); date = date.AddDays(1))
+        {
+            var guess = "case-" + Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes($"AAA:{date:yyyy-MM-dd}")))[..10].ToLowerInvariant();
+            Assert.NotEqual(guess, caseId);
+        }
+        Assert.DoesNotContain(Peak.ToString("yyyy-MM-dd"), caseId, StringComparison.Ordinal);
+
+        // The salt is owner-only material and is never serialized with the packet.
+        var json = packet.ToJson();
+        Assert.DoesNotContain(index.Salt, json, StringComparison.Ordinal);
+        Assert.DoesNotContain("salt", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CaseIds_AreStableForTheSameRegistryAndOwnerIndex()
+    {
+        var cases = RegistrySnapshot.Parse(RegistryJson(Detail("AAA", Peak), Detail("BBB", Peak)));
+        var index = CaseIndex.CreateNew();
+
+        string Ids(ReviewPacket packet) =>
+            string.Join(",", packet.Items.Select(i => i.CaseId).Distinct().OrderBy(x => x, StringComparer.Ordinal));
+
+        var first = ReviewPacketExporter.Build(cases, 100, "seed-1", index);
+        var second = ReviewPacketExporter.Build(cases, 100, "seed-1", index);
+        var restored = ReviewPacketExporter.Build(cases, 100, "seed-1", CaseIndex.Parse(index.ToJson()));
+
+        Assert.Equal(Ids(first), Ids(second));
+        Assert.Equal(Ids(first), Ids(restored));
+        Assert.Equal(
+            string.Join(",", cases.Select(c => c.Id).OrderBy(x => x, StringComparer.Ordinal)),
+            string.Join(",", index.Cases.Values.OrderBy(x => x, StringComparer.Ordinal)));
+    }
+
     // ------------------------------------------------------------ sampling
 
     [Fact]
@@ -161,10 +211,11 @@ public class HybridValidationTests
     {
         var cases = RegistrySnapshot.Parse(RegistryJson(
             Detail("AAA", Peak), Detail("BBB", Peak), Detail("CCC", Peak), Detail("DDD", Peak)));
+        var index = CaseIndex.CreateNew();
 
-        var first = ReviewPacketExporter.Build(cases, 5, "seed-1");
-        var second = ReviewPacketExporter.Build(cases, 5, "seed-1");
-        var other = ReviewPacketExporter.Build(cases, 5, "seed-2");
+        var first = ReviewPacketExporter.Build(cases, 5, "seed-1", index);
+        var second = ReviewPacketExporter.Build(cases, 5, "seed-1", index);
+        var other = ReviewPacketExporter.Build(cases, 5, "seed-2", index);
 
         Assert.Equal(5, first.Items.Count);
         Assert.Equal(
@@ -174,7 +225,7 @@ public class HybridValidationTests
             string.Join(",", first.Items.Select(i => i.ItemId)),
             string.Join(",", other.Items.Select(i => i.ItemId)));
 
-        var population = ReviewPacketExporter.BuildPopulation(cases)
+        var population = ReviewPacketExporter.BuildPopulation(cases, index)
             .Select(i => i.ItemId).ToHashSet(StringComparer.Ordinal);
         Assert.All(first.Items, item => Assert.Contains(item.ItemId, population));
     }
@@ -182,8 +233,9 @@ public class HybridValidationTests
     [Fact]
     public void SamplingPlan_StatesItsAssumptionsAndReachablePrecision()
     {
-        var population = ReviewPacketExporter.BuildPopulation(RegistrySnapshot.Parse(RegistryJson(
-            Detail("AAA", Peak), Detail("BBB", Peak), Detail("CCC", Peak))));
+        var population = ReviewPacketExporter.BuildPopulation(
+            RegistrySnapshot.Parse(RegistryJson(Detail("AAA", Peak), Detail("BBB", Peak), Detail("CCC", Peak))),
+            CaseIndex.CreateNew());
         var plan = SamplingPlan.Build(population, 100);
 
         Assert.Contains("p = 0.5", plan.MinimumSampleJustification, StringComparison.Ordinal);
@@ -192,6 +244,32 @@ public class HybridValidationTests
         Assert.Contains("human hours", plan.ExpectedHumanHours, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(population.Count, plan.Strata.Sum(s => s.Population));
         Assert.Equal(Math.Min(100, population.Count), plan.Strata.Sum(s => s.Quota));
+    }
+
+    [Fact]
+    public void ClusterSizes_CountOnlyIncludedPreEventItems()
+    {
+        var detail = Detail("AAA", Peak);
+        detail.PrePeakThreads[0].ArticleIds.Add("AAA-post");
+        detail.PrePeakThreads[0].ArticleDates["AAA-post"] = Peak.AddDays(1);
+        detail.Evidence.News.Add(new HypeCaseNewsItem
+        {
+            Title = "AAA after the move",
+            Source = "GDELT",
+            PublishedAt = Peak.AddDays(1).ToDateTime(new TimeOnly(9, 0), DateTimeKind.Utc),
+            Url = "https://example.com/after",
+        });
+
+        var packet = ReviewPacketExporter.Build(
+            RegistrySnapshot.Parse(RegistryJson(detail)), 100, "seed-1", CaseIndex.CreateNew());
+
+        var thread = packet.Items.Single(i => i.Kind == PacketItemKind.Thread);
+        Assert.Equal(2, thread.ClusterSize); // the post-peak member is not counted
+        Assert.DoesNotContain(packet.Items, i => i.Title == "AAA after the move");
+
+        var evidence = packet.Items.Where(i => i.Kind == PacketItemKind.Article).ToList();
+        Assert.Equal(2, evidence.Count);
+        Assert.All(evidence, i => Assert.Equal(evidence.Count, i.ClusterSize));
     }
 
     // ------------------------------------------------------------ pre-annotation
@@ -263,6 +341,13 @@ public class HybridValidationTests
             AnnotationsJson(Annotation(item.ItemId, "yes", 0.8, "a phrase that is not in the packet")),
             packet.Items, out var badQuote));
         Assert.Contains(badQuote.Errors, e => e.Contains("quote", StringComparison.OrdinalIgnoreCase));
+
+        // Strictly verbatim: a case change is not evidence.
+        var upper = item.Title.ToUpperInvariant();
+        Assert.NotEqual(item.Title, upper);
+        Assert.False(PreAnnotationSchema.TryParse(
+            AnnotationsJson(Annotation(item.ItemId, "yes", 0.8, upper)), packet.Items, out var wrongCase));
+        Assert.Contains(wrongCase.Errors, e => e.Contains("verbatim", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

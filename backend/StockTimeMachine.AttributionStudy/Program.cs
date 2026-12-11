@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -43,7 +42,7 @@ public static class Program
                     return 2;
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or IOException or FormatException or JsonException)
+        catch (Exception ex) when (ex is ArgumentException or IOException)
         {
             Console.Error.WriteLine(ex.Message);
             return 3;

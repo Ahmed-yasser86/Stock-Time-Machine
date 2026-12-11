@@ -9,9 +9,24 @@ namespace StockTimeMachine.AttributionStudy;
 // gitignored artifacts. No production path is called and no database is opened.
 public static class HybridProgram
 {
-    public static int Plan(string[] args) => Export(args, writePacket: false);
+    public static int Plan(string[] args) => Guard(() => Export(args, writePacket: false));
 
-    public static int Packet(string[] args) => Export(args, writePacket: true);
+    public static int Packet(string[] args) => Guard(() => Export(args, writePacket: true));
+
+    public static int Agreement(string[] args) => Guard(() => AgreementCore(args));
+
+    private static int Guard(Func<int> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 3;
+        }
+    }
 
     private static int Export(string[] args, bool writePacket)
     {
@@ -29,10 +44,21 @@ public static class HybridProgram
         var seed = options.GetValueOrDefault("seed") ?? "hybrid-v1";
 
         var cases = RegistrySnapshot.Load(registryPath);
-        var population = ReviewPacketExporter.BuildPopulation(cases);
+        var indexPath = options.GetValueOrDefault("case-index")
+                        ?? Path.Combine("artifacts", "hybrid-owner", "case-index.json");
+        var index = File.Exists(indexPath)
+            ? CaseIndex.Parse(File.ReadAllText(indexPath))
+            : CaseIndex.CreateNew();
+        var population = ReviewPacketExporter.BuildPopulation(cases, index);
         var plan = SamplingPlan.Build(population, target);
         Directory.CreateDirectory(outDir);
         File.WriteAllText(Path.Combine(outDir, "sampling-plan.md"), plan.Describe());
+
+        // The case index is owner-only: it maps the opaque ids back to registry
+        // ids and holds the salt. It is written outside the packet directory by
+        // default and must never be shipped with the packet.
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(indexPath)) ?? ".");
+        File.WriteAllText(indexPath, index.ToJson());
 
         if (!writePacket)
         {
@@ -40,7 +66,7 @@ public static class HybridProgram
             return 0;
         }
 
-        var packet = ReviewPacketExporter.Build(cases, target, seed);
+        var packet = ReviewPacketExporter.Build(cases, target, seed, index);
         File.WriteAllText(Path.Combine(outDir, "review-packet.csv"), packet.ToCsv());
         File.WriteAllText(Path.Combine(outDir, "review-packet.md"), packet.ToMarkdown());
         File.WriteAllText(Path.Combine(outDir, "review-packet.json"), packet.ToJson());
@@ -49,6 +75,19 @@ public static class HybridProgram
     }
 
     public static async Task<int> PreAnnotateAsync(string[] args)
+    {
+        try
+        {
+            return await PreAnnotateCoreAsync(args);
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 3;
+        }
+    }
+
+    private static async Task<int> PreAnnotateCoreAsync(string[] args)
     {
         var options = Options(args);
         if (!options.TryGetValue("packet", out var packetPath))
@@ -108,7 +147,7 @@ public static class HybridProgram
         return validation.IsValid ? 0 : 3;
     }
 
-    public static int Agreement(string[] args)
+    private static int AgreementCore(string[] args)
     {
         var options = Options(args);
         if (!options.TryGetValue("labels", out var labelsPath))

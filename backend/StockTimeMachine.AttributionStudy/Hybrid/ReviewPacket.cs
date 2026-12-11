@@ -164,15 +164,17 @@ public sealed record ReviewPacket(string Seed, int Target, IReadOnlyList<PacketI
 // read; the reaction list, daily return and score are never touched.
 public static class ReviewPacketExporter
 {
-    public static ReviewPacket Build(IReadOnlyList<RegistryCase> cases, int target, string seed)
+    public static ReviewPacket Build(
+        IReadOnlyList<RegistryCase> cases, int target, string seed, CaseIndex index)
     {
-        var population = BuildPopulation(cases);
+        var population = BuildPopulation(cases, index);
         var plan = SamplingPlan.Build(population, target);
         var selected = HybridSampler.Select(population, plan, seed);
         return new ReviewPacket(seed, target, selected);
     }
 
-    public static IReadOnlyList<PacketItem> BuildPopulation(IReadOnlyList<RegistryCase> cases)
+    public static IReadOnlyList<PacketItem> BuildPopulation(
+        IReadOnlyList<RegistryCase> cases, CaseIndex index)
     {
         var items = new List<PacketItem>();
         foreach (var registryCase in cases.OrderBy(c => c.Id, StringComparer.Ordinal))
@@ -180,13 +182,10 @@ public static class ReviewPacketExporter
             var detail = registryCase.TryReadDetail();
             if (detail is null)
                 continue;
-            items.AddRange(CaseItems(CaseId(registryCase.Id), registryCase, detail));
+            items.AddRange(CaseItems(index.CaseId(registryCase.Id), registryCase, detail));
         }
         return items;
     }
-
-    private static string CaseId(string registryId) =>
-        "case-" + HybridHash.Hex(registryId)[..10];
 
     private static List<PacketItem> CaseItems(string caseId, RegistryCase registryCase, HypeCaseDetail detail)
     {
@@ -201,17 +200,25 @@ public static class ReviewPacketExporter
             if (thread is null)
                 continue;
             var clusterId = $"{caseId}#thread-{t}";
-            var dates = (thread.ArticleDates ?? new Dictionary<string, DateOnly>())
+            var articleDates = thread.ArticleDates ?? new Dictionary<string, DateOnly>();
+            var dates = articleDates
                 .Values
                 .Where(d => peak == default || d <= peak)
                 .OrderBy(d => d)
                 .ToList();
+            // Size counts only members that are not positively post-event, so it
+            // matches the pre-event/same-day material the packet actually shows.
+            // Undated members are kept: absence of a date is not evidence of a
+            // post-event date (same rule as the production projection).
+            var members = thread.ArticleIds.Count > 0 ? thread.ArticleIds : articleDates.Keys.ToList();
+            var includedMembers = members.Count(id =>
+                !articleDates.TryGetValue(id, out var date) || peak == default || date <= peak);
             items.Add(new PacketItem(
                 ItemId: clusterId,
                 CaseId: caseId,
                 Symbol: symbol,
                 ClusterId: clusterId,
-                ClusterSize: Math.Max(1, thread.ArticleIds.Count),
+                ClusterSize: Math.Max(1, includedMembers),
                 Kind: PacketItemKind.Thread,
                 Title: thread.RepresentativeTitle ?? "",
                 Publisher: "",
@@ -226,7 +233,11 @@ public static class ReviewPacketExporter
 
         var news = detail.Evidence?.News ?? new List<HypeCaseNewsItem>();
         var evidenceCluster = $"{caseId}#evidence";
-        var evidenceCount = news.Count(n => n is not null);
+        // Filter first, then size. A dated post-event row would be hindsight and
+        // is excluded. Same-day rows are kept because the frozen case keeps only
+        // day granularity, and that ambiguity is exactly what the reviewer has
+        // to judge.
+        var included = new List<(int Index, HypeCaseNewsItem Article, DateOnly? Published)>();
         for (var n = 0; n < news.Count; n++)
         {
             var article = news[n];
@@ -235,11 +246,13 @@ public static class ReviewPacketExporter
             var published = article.PublishedAt == default
                 ? (DateOnly?)null
                 : DateOnly.FromDateTime(article.PublishedAt);
-            // A dated post-event row would be hindsight; it is excluded. Same-day
-            // rows are kept because the frozen case keeps only day granularity,
-            // and that ambiguity is exactly what the reviewer has to judge.
             if (published is not null && peak != default && published > peak)
                 continue;
+            included.Add((n, article, published));
+        }
+        var evidenceCount = included.Count;
+        foreach (var (n, article, published) in included)
+        {
             items.Add(new PacketItem(
                 ItemId: $"{evidenceCluster}-{n}",
                 CaseId: caseId,
