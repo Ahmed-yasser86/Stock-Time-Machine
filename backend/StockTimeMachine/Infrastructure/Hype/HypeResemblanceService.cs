@@ -50,6 +50,11 @@ public class HypeResemblanceService : IHypeResemblanceService
     private readonly IGeminiClient _gemini;
     private readonly IVectorReader _vectors;
     private readonly ILogger<HypeResemblanceService> _logger;
+    // Per-request memo: article embeddings are immutable rows and one case's
+    // signals overlap heavily in trigger articles. The service is scoped, so
+    // caching here removes duplicate batch reads for the life of one request
+    // (a null entry records an id with no cached vector, so it is not re-read).
+    private readonly Dictionary<(string ArticleId, string Model), IReadOnlyList<float>?> _vectorMemo = new();
 
     public HypeResemblanceService(
         IAiCacheRepository aiCache,
@@ -423,37 +428,53 @@ public class HypeResemblanceService : IHypeResemblanceService
 
     // Cache-only: a missing vector is skipped, never embedded on demand
     // (resemblance must not spend quota or stall the page). Ids ride along
-    // so same-article pairs can be excluded from the join.
+    // so same-article pairs can be excluded from the join. Reads are memoized
+    // per request: only ids not seen yet are fetched.
     private async Task<List<(string Id, IReadOnlyList<float> Vector)>> LoadCachedAsync(
         IReadOnlyList<string> ids, string model, CancellationToken ct)
     {
         var vectors = new List<(string, IReadOnlyList<float>)>();
-        // One key-set read for the whole id set (was one round-trip each).
-        IReadOnlyDictionary<string, ArticleEmbedding> cached;
-        try
+        var missing = ids
+            .Where(id => !_vectorMemo.ContainsKey((id, model)))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (missing.Count > 0)
         {
-            cached = await _aiCache.GetEmbeddings(ids, model, ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Resemblance cache read failed; treating the set as uncached");
-            cached = new Dictionary<string, ArticleEmbedding>(StringComparer.Ordinal);
-        }
-        foreach (var id in ids)
-        {
-            if (!cached.TryGetValue(id, out var row) || string.IsNullOrWhiteSpace(row.VectorJson))
-                continue;
+            // One key-set read for the whole id set (was one round-trip each).
+            IReadOnlyDictionary<string, ArticleEmbedding> cached;
             try
             {
-                var vec = JsonSerializer.Deserialize<float[]>(row.VectorJson);
-                if (vec is { Length: > 0 })
-                    vectors.Add((id, vec));
+                cached = await _aiCache.GetEmbeddings(missing, model, ct);
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Resemblance cached vector unreadable for {Article}", id);
+                _logger.LogDebug(ex, "Resemblance cache read failed; treating the set as uncached");
+                return vectors;
             }
+            foreach (var id in missing)
+                _vectorMemo[(id, model)] = ReadVector(id, cached);
+        }
+        foreach (var id in ids)
+        {
+            if (_vectorMemo.TryGetValue((id, model), out var vec) && vec is not null)
+                vectors.Add((id, vec));
         }
         return vectors;
+    }
+
+    private IReadOnlyList<float>? ReadVector(string id, IReadOnlyDictionary<string, ArticleEmbedding> cached)
+    {
+        if (!cached.TryGetValue(id, out var row) || string.IsNullOrWhiteSpace(row.VectorJson))
+            return null;
+        try
+        {
+            var vec = JsonSerializer.Deserialize<float[]>(row.VectorJson);
+            return vec is { Length: > 0 } ? vec : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Resemblance cached vector unreadable for {Article}", id);
+            return null;
+        }
     }
 }

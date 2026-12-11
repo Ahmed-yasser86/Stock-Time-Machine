@@ -239,6 +239,12 @@ builder.Services.AddSingleton<IInvestigationJobRunner, InvestigationJobRunner>()
 builder.Services.AddHostedService<InvestigationJobMaintenanceService>();
 builder.Services.AddScoped<ICopilotService, CopilotService>();
 
+// Admission control for long-lived SSE responses (configurable, never a
+// product default): bounded open streams plus a short bounded queue.
+var sseCapacity = int.TryParse(builder.Configuration["Sse:MaxConnections"], out var sseMax) && sseMax > 0
+    ? sseMax : 64;
+builder.Services.AddSingleton(new StockTimeMachine.Web.Hosting.SseConnectionGate(sseCapacity));
+
 // Retail-discussion surface (Arctic Shift: keyless community Reddit archive).
 // Best-effort per move; failures degrade to honest per-layer empty states.
 builder.Services.AddHttpClient(nameof(ArcticShiftProvider), client =>
@@ -334,6 +340,12 @@ if (!builder.Environment.IsEnvironment("Testing"))
     }
 }
 
+// One correlation id per request, plus trace activity and request metrics.
+// Registered outermost so every response (including errors) carries the id.
+app.UseMiddleware<CorrelationIdMiddleware>();
+// One structured completion line per request (method, path, status, elapsed),
+// carrying the same correlation id.
+app.UseSerilogRequestLogging();
 // Behind a TLS-terminating ingress the original scheme arrives in
 // X-Forwarded-Proto. Honor it only when the deployment declares a trusted
 // ingress (opt-in), and only from configured proxies: the headers are
@@ -357,6 +369,9 @@ app.UseMiddleware<RequestSizeLimitMiddleware>();
 // Single error pipeline: the middleware maps domain exceptions to
 // RFC 7807 ProblemDetails with the user-facing copy from the user stories.
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+// Opt-in conditional caching for immutable GETs, registered outside response
+// compression so the ETag describes the bytes actually sent.
+app.UseMiddleware<ConditionalGetMiddleware>();
 app.UseResponseCompression();
 app.UseHttpLogging();
 app.UseRouting();
@@ -364,6 +379,9 @@ app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+// Streaming admission control runs after authorization so only admitted
+// callers can occupy an SSE slot.
+app.UseMiddleware<SseConnectionLimitMiddleware>();
 
 app.MapGet("/", () => Results.Json(new { name = "Stock Time Machine API", version = "1.0", docs = "/api/timemachine/methodology" }))
     .AllowAnonymous();
