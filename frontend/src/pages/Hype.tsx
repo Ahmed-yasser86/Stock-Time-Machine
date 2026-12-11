@@ -291,7 +291,7 @@ export default function Hype() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center gap-2">
                     <CardTitle className="text-base">
-                      Peak {peak.peakDate} · {fmtPct(peak.dailyReturnPct)}
+                      Peak {peak.peakDate} · day return {fmtPct(peak.dailyReturnPct)}
                     </CardTitle>
                     {peak.flags.map((f) => (
                       <Badge key={f} variant="secondary" className="font-mono">{f}</Badge>
@@ -309,7 +309,8 @@ export default function Hype() {
                     </Button>
                   </div>
                   <p className="text-xs text-fg-dim">
-                    Detection score {peak.score.toFixed(3)} · signals below co-occurred with this
+                    Detection score {peak.score.toFixed(3)} of 1.00 (ranks this peak among the
+                    window&apos;s moves; not a probability) · signals below co-occurred with this
                     peak — proximity in time is never presented as causation.
                   </p>
                   {peak.recomputedNote && (

@@ -1,5 +1,6 @@
 import type { HypePeak, HypeSignal } from '../types';
 import { diffPeaks } from '../lib/hypeDiff';
+import { adjustmentLabel } from '../lib/hypeLabels';
 import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 
@@ -12,8 +13,8 @@ function SideSummary({ label, peak }: { label: 'A' | 'B'; peak: HypePeak }) {
         {label} · {peak.peakDate}
       </p>
       <p className="text-xs text-fg-dim">
-        return {peak.dailyReturnPct > 0 ? '+' : ''}
-        {peak.dailyReturnPct.toFixed(2)}% · detection score {peak.score.toFixed(3)} ·{' '}
+        peak-day return {peak.dailyReturnPct > 0 ? '+' : ''}
+        {peak.dailyReturnPct.toFixed(2)}% · detection score {peak.score.toFixed(3)} of 1.00 ·{' '}
         {peak.completeness} data
       </p>
       {peak.flags.length > 0 && (
@@ -28,14 +29,14 @@ function SideSummary({ label, peak }: { label: 'A' | 'B'; peak: HypePeak }) {
       <p className="mt-2 text-xs text-fg-dim">
         Vector-derived resemblance: {resemblance.length} hit(s)
         {resemblance.length > 0
-          ? ` (${resemblance.map((r) => r.similarity.toFixed(2)).join(', ')} similarity)`
+          ? ` (${resemblance.map((r) => r.similarity.toFixed(3)).join(', ')} cosine similarity, 0–1)`
           : ''}
         .
       </p>
       <p className="text-xs text-fg-dim">
         Aftermath attached to {aftermath.length} signal(s)
         {aftermath.length > 0
-          ? ` · ${aftermath.reduce((n, s) => n + s.casesWithReaction, 0)} case(s) with recorded closes`
+          ? ` · ${aftermath.reduce((n, s) => n + s.casesWithReaction, 0)} case reaction(s) summed across them (not unique cases)`
           : ''}
         . Realized outcomes only, never a forecast.
       </p>
@@ -59,13 +60,13 @@ function EvidenceColumn({ label, signal }: { label: 'A' | 'B'; signal: HypeSigna
       </ul>
       {signal.followedSummary && (signal.followedSummary.casesAtHorizon ?? 0) > 0 && (
         <p className="mt-1 text-fg-dim">
-          Aftermath at +{signal.followedSummary.horizonTradingDays ?? 5} trading days: median{' '}
+          Aftermath at +{signal.followedSummary.horizonTradingDays ?? 5} trading days: median raw move{' '}
           {signal.followedSummary.medianHorizonMovePct === null ||
           signal.followedSummary.medianHorizonMovePct === undefined
             ? '—'
             : `${signal.followedSummary.medianHorizonMovePct.toFixed(2)}%`}{' '}
           over {signal.followedSummary.casesAtHorizon} historical case(s) ·{' '}
-          {signal.followedSummary.adjustmentStatus ?? 'unadjusted'} vs{' '}
+          {adjustmentLabel(signal.followedSummary.adjustmentStatus)} vs{' '}
           {signal.followedSummary.marketBenchmark ?? 'SPY'}.
         </p>
       )}

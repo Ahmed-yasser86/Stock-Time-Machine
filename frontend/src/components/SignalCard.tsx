@@ -1,4 +1,6 @@
 import { Link } from 'react-router-dom';
+import { fmtDate, fmtMoney } from '../lib/format';
+import { adjustmentLabel } from '../lib/hypeLabels';
 import { newsSourceLabel, type HypeSignal, type NewsSource } from '../types';
 import { AiBriefBlock } from './AiBriefBlock';
 import { Badge } from './ui/badge';
@@ -57,7 +59,7 @@ export function SignalCard({
                   <span className="text-xs text-fg-dim">
                     {' '}· {e.threadSize} article{e.threadSize === 1 ? '' : 's'}
                     {e.relevanceRate !== null && e.relevanceRate !== undefined
-                      ? ` · relevance ${e.relevanceRate.toFixed(1)}` : ''}
+                      ? ` · relevance ${Math.round(e.relevanceRate * 100)}%` : ''}
                     {e.categoryBasis ? ` · ${e.categoryBasis}` : ''}
                   </span>
                 )}
@@ -108,7 +110,17 @@ export function SignalCard({
             <ul className="mt-1 space-y-1 text-sm">
               {signal.resemblance.map((r) => (
                 <li key={r.caseId}>
-                  <Badge variant="secondary" className="mr-1 font-mono text-[10px]">
+                  <Badge
+                    variant="secondary"
+                    className="mr-1 font-mono text-[10px]"
+                    title={
+                      r.kind === 'strong'
+                        ? 'Matched by both the structural and narrative queries'
+                        : r.kind === 'pattern'
+                          ? 'Matched by the structural pattern query'
+                          : 'Matched by the narrative (topic-sensitive) query'
+                    }
+                  >
                     {r.kind === 'strong' ? 'strong match' : r.kind === 'pattern' ? 'pattern match' : 'narrative match'}
                   </Badge>
                   <Link
@@ -120,7 +132,7 @@ export function SignalCard({
                   {r.newsSource && (
                     <span className="text-xs text-fg-dim">[{newsSourceLabel(r.newsSource)}] </span>
                   )}
-                  <span className="text-xs text-fg-dim">similarity {r.similarity.toFixed(2)} — resemblance, not relatedness proof</span>
+                  <span className="text-xs text-fg-dim">similarity {r.similarity.toFixed(3)} (cosine 0–1) — resemblance, not relatedness proof</span>
                   {r.embeddingModel && (
                     <span className="ml-1 font-mono text-[10px] text-fg-dim">[{r.embeddingModel}]</span>
                   )}
@@ -158,28 +170,29 @@ export function SignalCard({
             {signal.followedSummary && (signal.followedSummary.casesAtHorizon ?? 0) > 0 && (
               <div className="space-y-1 text-sm">
                 <p>
-                  Across {signal.followedSummary.casesAtHorizon} historical cases at{' '}
-                  +{signal.followedSummary.horizonTradingDays ?? 5} trading days: median{' '}
-                  {formatSignedPct(signal.followedSummary.medianHorizonMovePct)}; observed range{' '}
-                  {formatSignedPct(signal.followedSummary.horizonObservedLowPct)} to{' '}
+                  Across {signal.followedSummary.casesAtHorizon} historical case(s) with a full +
+                  {signal.followedSummary.horizonTradingDays ?? 5} trading-day horizon: median raw
+                  move {formatSignedPct(signal.followedSummary.medianHorizonMovePct)}; observed raw
+                  range {formatSignedPct(signal.followedSummary.horizonObservedLowPct)} to{' '}
                   {formatSignedPct(signal.followedSummary.horizonObservedHighPct)}.
                 </p>
                 <p className="text-xs text-fg-dim">
-                  Adjustment: {signal.followedSummary.adjustmentStatus ?? 'unadjusted'} against{' '}
-                  {signal.followedSummary.marketBenchmark ?? 'SPY'}
+                  Benchmark adjustment: {adjustmentLabel(signal.followedSummary.adjustmentStatus)} ·
+                  market benchmark {signal.followedSummary.marketBenchmark ?? 'SPY'}
                   {signal.followedSummary.sectorBenchmarks && signal.followedSummary.sectorBenchmarks.length > 0
-                    ? ` / ${signal.followedSummary.sectorBenchmarks.join(', ')}`
+                    ? ` · sector ${signal.followedSummary.sectorBenchmarks.join(', ')}`
                     : ''}
                   .
                   {signal.followedSummary.medianMarketAdjustedPct != null
-                    ? ` Market-adjusted median ${formatSignedPct(signal.followedSummary.medianMarketAdjustedPct)}.`
+                    ? ` Market-adjusted median ${formatSignedPct(signal.followedSummary.medianMarketAdjustedPct)} (n=${signal.followedSummary.casesMarketAdjusted}).`
                     : ''}
                   {signal.followedSummary.medianSectorAdjustedPct != null
-                    ? ` Sector-adjusted median ${formatSignedPct(signal.followedSummary.medianSectorAdjustedPct)}.`
+                    ? ` Sector-adjusted median ${formatSignedPct(signal.followedSummary.medianSectorAdjustedPct)} (n=${signal.followedSummary.casesSectorAdjusted}).`
                     : ''}
                   {signal.followedSummary.medianMarketModelArPct != null
-                    ? ` Market-model abnormal median ${formatSignedPct(signal.followedSummary.medianMarketModelArPct)} (beta ${signal.followedSummary.medianBeta?.toFixed(2) ?? '—'}, R² ${signal.followedSummary.medianR2?.toFixed(2) ?? '—'}).`
+                    ? ` Market-model abnormal median ${formatSignedPct(signal.followedSummary.medianMarketModelArPct)} (n=${signal.followedSummary.casesMarketModel}; median beta ${signal.followedSummary.medianBeta?.toFixed(2) ?? '—'}, R² ${signal.followedSummary.medianR2?.toFixed(2) ?? '—'}, SE(beta) ${signal.followedSummary.medianBetaStandardError?.toFixed(2) ?? '—'}).`
                     : ''}
+                  {' '}Each median covers only the n stated beside it.
                 </p>
                 {signal.followedSummary.adjustmentNote && (
                   <p className="text-xs text-fg-dim">{signal.followedSummary.adjustmentNote}</p>
@@ -213,7 +226,9 @@ export function SignalCard({
                 onClick={() => setFollowedOpen((v) => !v)}
                 aria-expanded={followedOpen}
               >
-                {followedOpen ? 'Hide what followed' : `Show what followed (${signal.followed.length} cases)`}
+                {followedOpen
+                  ? 'Hide supporting cases'
+                  : `Show supporting cases & aftermath (${signal.followed.length})`}
               </Button>
             </div>
             {followedOpen && (
@@ -228,7 +243,10 @@ export function SignalCard({
                       {f.symbol} {f.peakDate}
                       {f.newsSource ? ` [${newsSourceLabel(f.newsSource)}]` : ''}
                     </Link>
-                    : {f.reaction.map((r) => `${r.date} ${r.close}`).join(' · ') || 'no reaction data'}
+                    :{' '}
+                    {f.reaction.length > 0
+                      ? f.reaction.map((r) => `${fmtDate(r.date)} ${fmtMoney(r.close)}`).join(' · ')
+                      : 'no reaction data'}
                   </li>
                 ))}
               </ul>
