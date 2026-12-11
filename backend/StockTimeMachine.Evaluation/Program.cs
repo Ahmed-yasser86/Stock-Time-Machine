@@ -14,6 +14,19 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Contains("--adaptive", StringComparer.Ordinal))
+        {
+            var adaptiveOut = args
+                .Where(a => a.StartsWith("--out=", StringComparison.Ordinal))
+                .Select(a => a[6..])
+                .FirstOrDefault() ?? Path.Combine(Path.GetTempPath(), "adaptive-threshold-evaluation.json");
+            var adaptive = AdaptiveThreshold.Run();
+            File.WriteAllText(adaptiveOut, JsonSerializer.Serialize(adaptive, new JsonSerializerOptions { WriteIndented = true }));
+            Console.WriteLine(AdaptiveThreshold.Summary(adaptive));
+            Console.WriteLine($"report: {adaptiveOut}");
+            return 0;
+        }
+
         if (args.Contains("--clustering", StringComparer.Ordinal))
         {
             var clusteringOut = args
