@@ -476,29 +476,20 @@ public class NarrativeService : INarrativeService
             int used = 0, fetched = 0;
             foreach (var (d, symbol) in matched)
             {
-                string bodyText = d.Description ?? "";
-                if (_bodies.IsEnabled && fetched < MaxFetchedBodies && !string.IsNullOrWhiteSpace(d.Url))
-                {
-                    var fb = await _bodies.FetchBodyAsync(d.Url, ct);
-                    if (fb is not null)
-                    {
-                        bodyText = fb.Markdown;
-                        fetched++;
-                    }
-                }
+                var (bodyText, didFetch) =
+                    await ArticleBodies.FetchAsync(_bodies, d, fetched < MaxFetchedBodies, ct);
+                if (didFetch)
+                    fetched++;
                 var block = $"[{symbol}] {d.Title}\n{bodyText}";
                 if (used + block.Length > MaxTotalChars)
                     break;
                 used += block.Length;
-                if (bodyText.Length > MaxBodyChars)
-                    bodyText = bodyText.Substring(0, MaxBodyChars);
-                inputs.Add(($"[{symbol}] {d.Title}", bodyText));
+                inputs.Add(($"[{symbol}] {d.Title}", ArticleBodies.Truncate(bodyText, MaxBodyChars)));
             }
             if (inputs.Count == 0)
                 return null;
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
-            sb.AppendLine($"You know NOTHING that happened after this date. Never use outside knowledge.");
+            PromptPreamble.AppendContainment(sb, asOfDate);
             sb.AppendLine();
             sb.AppendLine($"Below are contemporary articles from {matched.Select(m => m.Symbol).Distinct().Count()} companies' coverage, all published on or before today, grouped because they share vocabulary — NOT because the stories are proven related.");
             sb.AppendLine();
@@ -685,19 +676,11 @@ public class NarrativeService : INarrativeService
             int fetched = 0;
             foreach (var (d, _) in members)
             {
-                string bodyText = d.Description ?? "";
-                if (_bodies.IsEnabled && fetched < MaxFetchedBodies && !string.IsNullOrWhiteSpace(d.Url))
-                {
-                    var fetched_ = await _bodies.FetchBodyAsync(d.Url, ct);
-                    if (fetched_ is not null)
-                    {
-                        bodyText = fetched_.Markdown;
-                        fetched++;
-                    }
-                }
-                if (bodyText.Length > MaxBodyChars)
-                    bodyText = bodyText.Substring(0, MaxBodyChars);
-                inputs.Add((d.Title, bodyText));
+                var (bodyText, didFetch) =
+                    await ArticleBodies.FetchAsync(_bodies, d, fetched < MaxFetchedBodies, ct);
+                if (didFetch)
+                    fetched++;
+                inputs.Add((d.Title, ArticleBodies.Truncate(bodyText, MaxBodyChars)));
             }
             var batches = BriefBatcher.Batch(inputs);
             if (batches.Count == 1)

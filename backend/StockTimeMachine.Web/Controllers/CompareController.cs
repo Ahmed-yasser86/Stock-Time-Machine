@@ -31,8 +31,8 @@ public class CompareController : ControllerBase
     {
         // Two-company scope: quota is not a blocker at this size, and every
         // shared view is designed around pairs.
-        var picks = (symbols ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => s.ToUpperInvariant()).Distinct().Take(2).ToList();
+        var picks = RequestValidation.SplitSymbols(symbols, ',')
+            .Take(2).ToList();
         if (picks.Count < 2)
             throw new ValidationException("At least two symbols are required.");
         var parsedDate = RequestValidation.RequireDate(date);
@@ -61,8 +61,8 @@ public class CompareController : ControllerBase
         [FromQuery] string? newsSource,
         CancellationToken ct)
     {
-        var picks = (symbols ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => s.ToUpperInvariant()).Distinct().Take(2).ToList();
+        var picks = RequestValidation.SplitSymbols(symbols, ',')
+            .Take(2).ToList();
         if (picks.Count != 2)
             throw new ValidationException("Exactly two symbols are required.");
         var parsedDate = RequestValidation.RequireDate(date);

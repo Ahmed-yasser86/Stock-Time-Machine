@@ -33,6 +33,33 @@ public static class RequestValidation
             throw new InvalidHistoricalDateException("Date must be a valid yyyy-MM-dd value.");
         return parsedDate;
     }
+
+    // Multi-value query parsing shared by the controllers: trim, uppercase,
+    // drop empties and de-duplicate. Separators stay per endpoint because that
+    // is part of its contract.
+    public static IReadOnlyList<string> SplitSymbols(string? symbols, params char[] separators) =>
+        SplitValues(symbols, separators)
+            .Select(s => s.ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    public static IReadOnlyList<string> SplitIds(string? ids) =>
+        SplitValues(ids, new[] { ',', ';', ' ', '\t' })
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    private static IEnumerable<string> SplitValues(string? raw, char[] separators) =>
+        (raw ?? "")
+            .Split(separators, StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => value.Trim())
+            .Where(value => value.Length > 0);
+}
+
+// Times are stored as UTC but SQL Server returns them with Kind=Unspecified;
+// every API response maps them the same way.
+public static class UtcTime
+{
+    public static DateTime From(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 }
 
 public static class SseWriter

@@ -25,9 +25,9 @@ public static class HypeBriefPrompt
         var symbol = companySymbol.Trim().ToUpperInvariant();
         var peak = detail.PeakDate;
         var sb = new StringBuilder();
-        sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
-        sb.AppendLine($"You know NOTHING that happened after this date. Never use outside knowledge,");
-        sb.AppendLine($"never mention events after this date, and never infer what followed.");
+        PromptPreamble.AppendContainment(sb, asOfDate,
+            "You know NOTHING that happened after this date. Never use outside knowledge,",
+            "never mention events after this date, and never infer what followed.");
         sb.AppendLine();
         // Retrospective frame (never hindsight-confused): the event has a
         // date, the investigation has a later cutoff, and evidence belongs

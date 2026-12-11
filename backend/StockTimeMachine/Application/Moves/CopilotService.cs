@@ -331,9 +331,9 @@ public class CopilotService : ICopilotService
     private static StringBuilder Header(string symbol, DateOnly asOfDate)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
-        sb.AppendLine($"You know NOTHING that happened after this date. Never use outside knowledge,");
-        sb.AppendLine($"never mention events after this date, and never infer what followed.");
+        PromptPreamble.AppendContainment(sb, asOfDate,
+            "You know NOTHING that happened after this date. Never use outside knowledge,",
+            "never mention events after this date, and never infer what followed.");
         sb.AppendLine();
         return sb;
     }
@@ -366,19 +366,10 @@ public class CopilotService : ICopilotService
         int fetched = 0;
         foreach (var d in docs)
         {
-            string bodyText = d.Description ?? "";
-            if (_bodies.IsEnabled && fetched < 3 && !string.IsNullOrWhiteSpace(d.Url))
-            {
-                var fb = await _bodies.FetchBodyAsync(d.Url, ct);
-                if (fb is not null)
-                {
-                    bodyText = fb.Markdown;
-                    fetched++;
-                }
-            }
-            if (bodyText.Length > MaxBodyChars)
-                bodyText = bodyText.Substring(0, MaxBodyChars);
-            inputs.Add((d.Title, bodyText));
+            var (bodyText, didFetch) = await ArticleBodies.FetchAsync(_bodies, d, fetched < 3, ct);
+            if (didFetch)
+                fetched++;
+            inputs.Add((d.Title, ArticleBodies.Truncate(bodyText, MaxBodyChars)));
         }
         return inputs;
     }

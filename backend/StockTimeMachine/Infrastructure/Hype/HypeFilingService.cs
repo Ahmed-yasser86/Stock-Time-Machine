@@ -288,7 +288,7 @@ public class HypeFilingService : IHypeFilingService
         string symbol, string formType, DateTime filedAt, DateOnly asOfDate, string feeding)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
+        PromptPreamble.Append(sb, asOfDate);
         sb.AppendLine($"Classify the {formType} below (filed {filedAt:yyyy-MM-dd}, relevant to {symbol.Trim().ToUpperInvariant()}).");
         sb.AppendLine("Respond with JSON only (no markdown), exactly these keys:");
         if (IsQuarterlyFamily(formType))
@@ -434,8 +434,7 @@ public class HypeFilingService : IHypeFilingService
         DateOnly asOfDate, string feeding)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
-        sb.AppendLine($"You know NOTHING that happened after this date. Never use outside knowledge.");
+        PromptPreamble.AppendContainment(sb, asOfDate);
         sb.AppendLine();
         sb.AppendLine($"Below is the text of one {filing.FormType} filed {filing.FiledAt:yyyy-MM-dd}, relevant to {symbol.Trim().ToUpperInvariant()} around signal '{match.Name}'.");
         sb.AppendLine($"Summarize ONLY what this document states about the signal topic.");

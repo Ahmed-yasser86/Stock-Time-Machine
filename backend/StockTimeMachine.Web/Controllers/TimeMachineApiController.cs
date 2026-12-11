@@ -183,13 +183,13 @@ public class TimeMachineApiController : ControllerBase
             RecentPrices: snapshot.RecentPrices.Select(p => new PricePointDto(p.Date, p.Open, p.High, p.Low, p.Close, p.Volume)).ToList(),
             Filings: snapshot.RecentFilings
                 .Where(f => !f.IsMaterialDisclosure)
-                .Select(f => new FilingDto(f.AccessionNumber, f.FormType, DateTime.SpecifyKind(f.FiledAt, DateTimeKind.Utc), DateTime.SpecifyKind(f.PeriodOfReport, DateTimeKind.Utc), f.Url, f.Summary ?? ""))
+                .Select(f => new FilingDto(f.AccessionNumber, f.FormType, UtcTime.From(f.FiledAt), UtcTime.From(f.PeriodOfReport), f.Url, f.Summary ?? ""))
                 .ToList(),
             CorporateDisclosures: snapshot.RecentFilings
                 .Where(f => f.IsMaterialDisclosure)
-                .Select(f => new DisclosureDto(f.AccessionNumber, f.FormType, DateTime.SpecifyKind(f.FiledAt, DateTimeKind.Utc), f.Url, f.Summary ?? $"{f.FormType} filing"))
+                .Select(f => new DisclosureDto(f.AccessionNumber, f.FormType, UtcTime.From(f.FiledAt), f.Url, f.Summary ?? $"{f.FormType} filing"))
                 .ToList(),
-            News: snapshot.RecentNews.Select(n => new NewsDto(n.Title, n.Source, DateTime.SpecifyKind(n.PublishedAt, DateTimeKind.Utc), n.Url)).ToList(),
+            News: snapshot.RecentNews.Select(n => new NewsDto(n.Title, n.Source, UtcTime.From(n.PublishedAt), n.Url)).ToList(),
             NewsSource: selectedNewsSource,
             NewsRelevance: new NewsRelevanceDto(
                 snapshot.NewsRelevance.Considered,
@@ -199,7 +199,7 @@ public class TimeMachineApiController : ControllerBase
             Outcome: new OutcomeDto(
                 snapshot.OutcomePrice,
                 snapshot.OutcomePrices.Select(p => new PricePointDto(p.Date, p.Open, p.High, p.Low, p.Close, p.Volume)).ToList(),
-                snapshot.OutcomeFilings.Select(f => new FilingDto(f.AccessionNumber, f.FormType, DateTime.SpecifyKind(f.FiledAt, DateTimeKind.Utc), DateTime.SpecifyKind(f.PeriodOfReport, DateTimeKind.Utc), f.Url, f.Summary ?? "")).ToList(),
+                snapshot.OutcomeFilings.Select(f => new FilingDto(f.AccessionNumber, f.FormType, UtcTime.From(f.FiledAt), UtcTime.From(f.PeriodOfReport), f.Url, f.Summary ?? "")).ToList(),
                 liveQuote),
             Warnings: warnings);
 

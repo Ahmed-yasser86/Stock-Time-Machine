@@ -26,8 +26,8 @@ public static class RelevancePrompt
         string? sector, IReadOnlyList<(string Id, string Headline)> headlines)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"You are a historical research assistant. Today is {asOfDate:yyyy-MM-dd}.");
-        sb.AppendLine($"You know NOTHING that happened after this date. Use only the headlines below plus the investigation context.");
+        PromptPreamble.AppendContainment(sb, asOfDate,
+            "You know NOTHING that happened after this date. Use only the headlines below plus the investigation context.");
         sb.AppendLine();
         sb.AppendLine($"Target Company: {company}");
         sb.AppendLine($"Target Ticker: {ticker}");

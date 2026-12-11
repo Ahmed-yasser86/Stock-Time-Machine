@@ -231,11 +231,8 @@ public class HypeController : ControllerBase
     private static (IReadOnlyList<string> Symbols, DateOnly Date) ParseSectorRequest(
         string? symbols, string? date)
     {
-        var parsed = (symbols ?? "")
-            .Split(new[] { ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => s.Trim().ToUpperInvariant())
-            .Where(s => s.Length > 0)
-            .Distinct(StringComparer.Ordinal)
+        var parsed = RequestValidation
+            .SplitSymbols(symbols, ',', ';', ' ', '\t')
             .ToList();
         if (parsed.Count == 0)
             throw new InvalidHistoricalDateException("At least one symbol is required (symbols=AAA,BBB,...).");

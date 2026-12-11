@@ -223,12 +223,7 @@ public class MovesController : ControllerBase
     {
         symbol = RequestValidation.RequireSymbol(symbol);
         var parsedDate = RequestValidation.RequireDate(date);
-        var requested = (ids ?? "")
-            .Split(new[] { ',', ';', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(id => id.Trim())
-            .Where(id => id.Length > 0)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var requested = RequestValidation.SplitIds(ids).ToList();
         if (requested.Count == 0)
             throw new InvalidHistoricalDateException("At least one article id is required (ids=a,b,...).");
         if (requested.Count > 500)
@@ -392,14 +387,14 @@ public class MovesController : ControllerBase
                 kvp => new MoveEvidenceDto(
                     kvp.Value.Filings.Select(f => new MoveFilingDto(
                         f.AccessionNumber, f.FormType,
-                        DateTime.SpecifyKind(f.FiledAt, DateTimeKind.Utc), f.Url)).ToList(),
+                        UtcTime.From(f.FiledAt), f.Url)).ToList(),
                     kvp.Value.News.Select(n => new MoveNewsDto(
                         n.Id, n.Title, n.Source,
-                        DateTime.SpecifyKind(n.PublishedAt, DateTimeKind.Utc), n.Url,
+                        UtcTime.From(n.PublishedAt), n.Url,
                         n.SentimentScore)).ToList(),
                     kvp.Value.Social.Select(s => new SocialSignalDto(
                         s.Provider, s.Community, s.Title, s.Excerpt, s.Url,
-                        DateTime.SpecifyKind(s.CreatedAt, DateTimeKind.Utc),
+                        UtcTime.From(s.CreatedAt),
                         s.Score, s.CommentCount, s.Flair)).ToList(),
                     kvp.Value.Reaction.Select(r => new MarketReactionDto(r.Date, r.Close)).ToList(),
                     kvp.Value.UnavailableLayers,
