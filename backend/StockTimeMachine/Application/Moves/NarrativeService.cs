@@ -319,6 +319,7 @@ public class NarrativeService : INarrativeService
 
             result.Topics = topics;
             result.ClusteringMethod = "gemini-embeddings";
+            result.EmbeddingModel = _gemini.EmbeddingModel ?? "";
             result.ArticlesClustered = docs.Count;
             return true;
         }
@@ -562,13 +563,19 @@ public class NarrativeService : INarrativeService
             var bClusters = EmbeddingClustering.Cluster(bVec);
             var aTerms = aClusters.ToDictionary(c => aClusters.IndexOf(c), c => TopTerms(aDocs, c));
             var bTerms = bClusters.ToDictionary(c => bClusters.IndexOf(c), c => TopTerms(bDocs, c));
-            var pairs = new List<CrossThreadPair>();
+            // m is counted FIRST: every thread pair with at least one
+            // distinct-article cross pair enters the family, including pairs
+            // that will never be displayed. Testing only the pairs that clear
+            // the display bar would condition the correction on the result.
+            var tested = new List<(CrossThreadPair Pair, int CrossPairs)>();
+            var nullPool = new List<double>();
             var duplicates = 0;
             foreach (var ac in aClusters)
                 foreach (var bc in bClusters)
                 {
                     double best = 0, sum = 0;
                     int count = 0;
+                    var cross = new List<double>();
                     foreach (var i in ac)
                         foreach (var j in bc)
                         {
@@ -578,6 +585,7 @@ public class NarrativeService : INarrativeService
                             var sim = EmbeddingClustering.Cosine(aVec[i], bVec[j]);
                             best = Math.Max(best, sim);
                             sum += sim;
+                            cross.Add(sim);
                             count++;
                         }
                     if (count == 0)
@@ -590,26 +598,43 @@ public class NarrativeService : INarrativeService
                             aSym, bSym, best);
                         continue;
                     }
-                    if (best >= PairThreshold)
-                        pairs.Add(new CrossThreadPair
-                        {
-                            ASymbol = aSym,
-                            ATitle = aDocs[ac.MaxBy(k => aDocs[k].Title.Length)].Title,
-                            BSymbol = bSym,
-                            BTitle = bDocs[bc.MaxBy(k => bDocs[k].Title.Length)].Title,
-                            Similarity = Math.Round(best, 3),
-                            MeanSimilarity = Math.Round(sum / count, 3),
-                            CohesionA = MeanInternal(aVec, ac),
-                            CohesionB = MeanInternal(bVec, bc),
-                            SharedTerms = aTerms[aClusters.IndexOf(ac)]
-                                .Intersect(bTerms[bClusters.IndexOf(bc)], StringComparer.Ordinal)
-                                .Take(6).ToList(),
-                            AMembers = ac.Select(k => new CrossThreadArticle
-                                { Id = aDocs[k].Id, Title = aDocs[k].Title ?? "", Url = aDocs[k].Url ?? "" }).ToList(),
-                            BMembers = bc.Select(k => new CrossThreadArticle
-                                { Id = bDocs[k].Id, Title = bDocs[k].Title ?? "", Url = bDocs[k].Url ?? "" }).ToList(),
-                        });
+                    // Duplicates are excluded from the null pool: near-identical
+                    // content is not representative of unrelated pairs.
+                    nullPool.AddRange(cross);
+                    tested.Add((new CrossThreadPair
+                    {
+                        ASymbol = aSym,
+                        ATitle = aDocs[ac.MaxBy(k => aDocs[k].Title.Length)].Title,
+                        BSymbol = bSym,
+                        BTitle = bDocs[bc.MaxBy(k => bDocs[k].Title.Length)].Title,
+                        Similarity = Math.Round(best, 3),
+                        MeanSimilarity = Math.Round(sum / count, 3),
+                        CohesionA = MeanInternal(aVec, ac),
+                        CohesionB = MeanInternal(bVec, bc),
+                        SharedTerms = aTerms[aClusters.IndexOf(ac)]
+                            .Intersect(bTerms[bClusters.IndexOf(bc)], StringComparer.Ordinal)
+                            .Take(6).ToList(),
+                        AMembers = ac.Select(k => new CrossThreadArticle
+                            { Id = aDocs[k].Id, Title = aDocs[k].Title ?? "", Url = aDocs[k].Url ?? "" }).ToList(),
+                        BMembers = bc.Select(k => new CrossThreadArticle
+                            { Id = bDocs[k].Id, Title = bDocs[k].Title ?? "", Url = bDocs[k].Url ?? "" }).ToList(),
+                    }, count));
                 }
+            // Analytic null tail (no permutation RNG in the product): fit the
+            // bulk of the observed cross-pair cosines, then BH at q=0.05 over
+            // all m tested pairs. The tail is validated against a permutation
+            // tail in MultiplicityTests.
+            var tail = Multiplicity.FitNullTail(nullPool);
+            var raw = tested
+                .Select(t => Multiplicity.MaxPValue(t.Pair.Similarity, t.CrossPairs, tail))
+                .ToList();
+            var adjusted = Multiplicity.BenjaminiHochberg(raw);
+            for (var i = 0; i < tested.Count; i++)
+            {
+                tested[i].Pair.PValue = raw[i];
+                tested[i].Pair.AdjustedPValue = adjusted[i];
+                tested[i].Pair.Significant = adjusted[i] <= Multiplicity.DefaultQ;
+            }
             return new CrossThreadResult
             {
                 // Max-pair cosine is the candidate gate only: one hot article
@@ -618,12 +643,16 @@ public class NarrativeService : INarrativeService
                 // singleton thread in a provisional tail — a singleton has no
                 // cross-thread mean distinct from its single pair, so ordering
                 // it by max would present noise as a relationship.
-                Pairs = pairs
+                Pairs = tested
+                    .Where(t => t.Pair.Similarity >= PairThreshold)
+                    .Select(t => t.Pair)
                     .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
                     .ThenByDescending(p => p.MeanSimilarity)
                     .ThenByDescending(p => p.Similarity)
                     .Take(MaxPairs).ToList(),
                 DuplicatePairsSkipped = duplicates,
+                TestedPairs = tested.Count,
+                EmbeddingModel = _gemini.EmbeddingModel ?? "",
             };
         }
         catch (Exception ex)

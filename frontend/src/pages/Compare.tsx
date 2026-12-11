@@ -214,6 +214,12 @@ function PairCard({ pair: p, date, newsSource }: { pair: CrossThreadPair; date: 
         thread cohesion {fmtCoh(p.cohesionA)} · {fmtCoh(p.cohesionB)} · cross-thread mean {p.meanSimilarity.toFixed(3)}
         {p.sharedTerms.length > 0 ? ` · shared terms: ${p.sharedTerms.join(', ')}` : ' · no shared label terms'}
       </p>
+      <p className="mt-1 text-xs text-fg-dim">
+        multiplicity: raw p {p.pValue.toExponential(2)} · BH-adjusted {p.adjustedPValue.toExponential(2)} ·{' '}
+        {p.significant
+          ? 'significant at q=0.05 (FDR over the reported pairs, not this pair alone)'
+          : 'not significant at q=0.05'}
+      </p>
       <div className="mt-1 flex flex-col gap-1">
         <Link
           to={`/moves?symbol=${p.aSymbol}&date=${date}&newsSource=${newsSource}`}
@@ -754,6 +760,14 @@ export default function Compare() {
                           </ul>
                         </div>
                       )}
+                      <p className="mt-2 text-xs text-fg-dim">
+                        {threadsQuery.data.testedPairs} thread pair(s) tested
+                        {threadsQuery.data.embeddingModel
+                          ? ` · embedding model ${threadsQuery.data.embeddingModel}`
+                          : ''}
+                        . Adjusted values control the false-discovery share, not any single
+                        pair.
+                      </p>
                       {threadsQuery.data.duplicatePairsSkipped > 0 && (
                         <p className="mt-2 text-xs text-fg-dim">
                           {threadsQuery.data.duplicatePairsSkipped} identical-content pair(s)

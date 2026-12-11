@@ -276,6 +276,11 @@ export interface CrossThreadPair {
   sharedTerms: string[];
   aMembers: CrossThreadArticle[];
   bMembers: CrossThreadArticle[];
+  // Multiplicity: raw and Benjamini-Hochberg adjusted p-values over every
+  // tested thread pair; significant means adjusted <= 0.05.
+  pValue: number;
+  adjustedPValue: number;
+  significant: boolean;
 }
 
 export interface CompareThreadsResponse {
@@ -284,6 +289,9 @@ export interface CompareThreadsResponse {
   newsSource: NewsSource;
   pairs: CrossThreadPair[];
   duplicatePairsSkipped: number;
+  // m: every thread pair tested before the display threshold.
+  testedPairs: number;
+  embeddingModel: string;
 }
 
 export interface CopilotBriefResponse {
@@ -330,6 +338,9 @@ export interface NarrativesResponse {
   expansionNew: number;
   expansionRelevant: number;
   clusteringMethod: string;
+  // Exact embedding model behind the vectors; '' on the TF-IDF path or when
+  // embeddings are disabled.
+  embeddingModel: string;
   topics: TopicCluster[];
 }
 
@@ -406,6 +417,8 @@ export interface HypeResemblance {
   // Registry-case source provenance (optional: absent on older payloads,
   // "" when the vector hit had no registry row).
   newsSource?: string;
+  // Exact embedding model behind the similarity (optional on older payloads).
+  embeddingModel?: string;
 }
 
 export interface HypeFollowedCase {

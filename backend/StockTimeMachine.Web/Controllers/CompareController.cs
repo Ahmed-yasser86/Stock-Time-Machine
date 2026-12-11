@@ -79,7 +79,10 @@ public class CompareController : ControllerBase
                 p.MeanSimilarity, p.CohesionA, p.CohesionB,
                 p.SharedTerms,
                 p.AMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),
-                p.BMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList())).ToList(),
-            DuplicatePairsSkipped: result.DuplicatePairsSkipped));
+                p.BMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),
+                p.PValue, p.AdjustedPValue, p.Significant)).ToList(),
+            DuplicatePairsSkipped: result.DuplicatePairsSkipped,
+            TestedPairs: result.TestedPairs,
+            EmbeddingModel: result.EmbeddingModel));
     }
 }

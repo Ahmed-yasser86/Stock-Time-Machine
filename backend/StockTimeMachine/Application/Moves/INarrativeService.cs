@@ -30,6 +30,10 @@ public class NarrativeTopicsResult
     // "gemini-embeddings" when the AI path held end to end, else
     // "tf-idf-fallback" — the UI prints whichever it was.
     public string ClusteringMethod { get; set; } = "tf-idf-fallback";
+    // Exact embedding model that produced the vectors behind this result.
+    // Empty on the TF-IDF path and when embeddings are disabled: an absent id
+    // is the honest "no embedding model was used", never a guessed default.
+    public string EmbeddingModel { get; set; } = "";
 }
 
 public interface INarrativeService
@@ -98,6 +102,14 @@ public class CrossThreadPair
     // Full membership for inspection (traceable ids + canonical URLs).
     public List<CrossThreadArticle> AMembers { get; set; } = new();
     public List<CrossThreadArticle> BMembers { get; set; } = new();
+    // Multiplicity: raw p-value for this thread pair's max cosine under the
+    // fitted null tail, the Benjamini-Hochberg adjusted value over every pair
+    // tested in the comparison, and whether the adjusted value clears q=0.05.
+    // FDR bounds the expected share of false discoveries among reported
+    // pairs, not the chance that this particular pair is wrong.
+    public double PValue { get; set; } = 1;
+    public double AdjustedPValue { get; set; } = 1;
+    public bool Significant { get; set; }
 }
 
 public class CrossThreadArticle
@@ -113,4 +125,9 @@ public class CrossThreadResult
     // Distinct-id pairs at/above the duplicate bar, excluded from ranking:
     // same wire story in both caches is one story twice, not a relationship.
     public int DuplicatePairsSkipped { get; set; }
+    // m for the multiplicity control: every thread pair with at least one
+    // distinct-article cross pair, counted before any display threshold.
+    public int TestedPairs { get; set; }
+    // Exact embedding model behind the vectors (empty when AI is disabled).
+    public string EmbeddingModel { get; set; } = "";
 }

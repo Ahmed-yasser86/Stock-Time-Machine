@@ -282,6 +282,7 @@ public class MovesController : ControllerBase
             ExpansionNew: result.ExpansionNew,
             ExpansionRelevant: result.ExpansionRelevant,
             ClusteringMethod: result.ClusteringMethod,
+            EmbeddingModel: result.EmbeddingModel,
             Topics: result.Topics.Select(t => new TopicClusterDto(
                 t.LabelTerms, t.ArticleIds, t.RepresentativeTitle,
                 t.SpanStart, t.SpanEnd,

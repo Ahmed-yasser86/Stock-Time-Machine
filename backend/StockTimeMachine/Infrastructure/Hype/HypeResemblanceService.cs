@@ -157,6 +157,7 @@ public class HypeResemblanceService : IHypeResemblanceService
         }
         foreach (var hit in merged)
         {
+            hit.EmbeddingModel = model;
             if (sourceById.TryGetValue(hit.CaseId, out var source))
                 hit.NewsSource = source;
         }

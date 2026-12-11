@@ -21,6 +21,9 @@ function pair(aSize: number, bSize: number, similarity: number): CrossThreadPair
     sharedTerms: [],
     aMembers: members('a', aSize),
     bMembers: members('b', bSize),
+    pValue: 0.5,
+    adjustedPValue: 0.5,
+    significant: false,
   };
 }
 

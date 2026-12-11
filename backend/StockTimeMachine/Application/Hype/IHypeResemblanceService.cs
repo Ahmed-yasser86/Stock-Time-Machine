@@ -18,6 +18,10 @@ public record HypeCaseResemblance
     // vector hit has no registry row (unknown provenance, never assumed).
     public string NewsSource { get; set; } = "";
     public double Similarity { get; set; }
+    // Exact embedding model behind the compared vectors. Empty when
+    // embeddings are disabled; vectors from different models are never mixed
+    // (the cache key includes the model).
+    public string EmbeddingModel { get; set; } = "";
     // Which layer produced the match: "pattern" (hype_cases) or "narrative"
     // (hype_threads). Shown as a badge so the resemblance story is auditable.
     public string Kind { get; set; } = HypeResemblanceKinds.Narrative;

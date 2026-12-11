@@ -310,6 +310,9 @@ export function NarrativeTopics({
             ? `AI-grouped threads from ${data.articlesConsidered} cached article(s) — embeddings decide membership, shared terms name each thread.`
             : `Keyword-overlap clusters from ${data.articlesConsidered} cached article(s) — top terms
           label each thread, not machine understanding.`}
+          {data.embeddingModel && (
+            <span className="font-mono"> · embedding model {data.embeddingModel}</span>
+          )}
           {data.relevantCount > 400 && (
             <span>
               {' '}Newest {data.articlesClustered} of {data.relevantCount} relevant clustered — the

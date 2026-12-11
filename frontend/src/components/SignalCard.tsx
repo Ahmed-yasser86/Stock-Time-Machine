@@ -121,6 +121,9 @@ export function SignalCard({
                     <span className="text-xs text-fg-dim">[{newsSourceLabel(r.newsSource)}] </span>
                   )}
                   <span className="text-xs text-fg-dim">similarity {r.similarity.toFixed(2)} — resemblance, not relatedness proof</span>
+                  {r.embeddingModel && (
+                    <span className="ml-1 font-mono text-[10px] text-fg-dim">[{r.embeddingModel}]</span>
+                  )}
                 </li>
               ))}
             </ul>

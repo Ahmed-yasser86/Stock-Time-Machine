@@ -137,9 +137,10 @@ public class AiNarrativeTests
 {
     private sealed class FixedGeminiStub : IGeminiClient
     {
+        public FixedGeminiStub(string embeddingModel = "stub-embed") => EmbeddingModel = embeddingModel;
         public bool IsEnabled => true;
         public string SummaryModel => "stub-flash";
-        public string EmbeddingModel => "stub-embed";
+        public string EmbeddingModel { get; }
         public List<string> SeenPrompts { get; } = new();
         public int EmbedCalls { get; private set; }
         // a's ~ [1,0], b's ~ [0,1]: pairs merge within groups only.
@@ -257,6 +258,7 @@ public class AiNarrativeTests
         var result = await sut.GetTopics("TSLA", new DateOnly(2020, 1, 15), NewsSources.Gdelt);
 
         Assert.Equal("tf-idf-fallback", result.ClusteringMethod);
+        Assert.Equal("", result.EmbeddingModel);
         Assert.NotEmpty(result.Topics);
         Assert.All(result.Topics, t => Assert.Null(t.Brief));
     }
@@ -274,7 +276,43 @@ public class AiNarrativeTests
         var result = await sut.GetTopics("TSLA", new DateOnly(2020, 1, 15), NewsSources.Gdelt);
 
         Assert.Equal("tf-idf-fallback", result.ClusteringMethod);
+        Assert.Equal("", result.EmbeddingModel);
         Assert.NotEmpty(result.Topics);
+    }
+
+    [Fact]
+    public async Task NarrativeService_AiPath_StampsTheConfiguredEmbeddingModel()
+    {
+        var db = NewDb();
+        await SeedPair(db);
+        var sut = new NarrativeService(
+            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+            new FixedGeminiStub("gemini-embedding-2-preview"), new DisabledBodyStub(),
+            TestDirectory.Tesla(), new DisabledRelevanceStub(), NullLogger<NarrativeService>.Instance);
+
+        var result = await sut.GetTopics("TSLA", new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        Assert.Equal("gemini-embeddings", result.ClusteringMethod);
+        Assert.Equal("gemini-embedding-2-preview", result.EmbeddingModel);
+    }
+
+    [Fact]
+    public async Task NarrativeService_EmbeddingModelFollowsConfiguration()
+    {
+        var db = NewDb();
+        await SeedPair(db);
+        NarrativeService Sut(string model) => new(
+            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+            new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+            new FixedGeminiStub(model), new DisabledBodyStub(),
+            TestDirectory.Tesla(), new DisabledRelevanceStub(), NullLogger<NarrativeService>.Instance);
+
+        var first = await Sut("model-a").GetTopics("TSLA", new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+        var second = await Sut("model-b").GetTopics("TSLA", new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        Assert.Equal("model-a", first.EmbeddingModel);
+        Assert.Equal("model-b", second.EmbeddingModel);
     }
 
     [Fact]
@@ -580,6 +618,14 @@ public class AiNarrativeTests
 
         var pair = Assert.Single(result.Pairs);
         Assert.Equal(0, result.DuplicatePairsSkipped);
+        // Multiplicity: m is the number of thread pairs tested (this comparison
+        // has exactly one), and each displayed pair carries raw and adjusted
+        // p-values. With m = 1 BH leaves the raw value unchanged.
+        Assert.Equal(1, result.TestedPairs);
+        Assert.Equal("stub-embed", result.EmbeddingModel);
+        Assert.InRange(pair.PValue, 0.0, 1.0);
+        Assert.Equal(pair.PValue, pair.AdjustedPValue, 10);
+        Assert.Equal(pair.AdjustedPValue <= 0.05, pair.Significant);
         // Discovery score (max distinct-id pair), thread-level mean, and
         // per-thread cohesion are separate dimensions, not one blended score.
         Assert.Equal(0.991, pair.Similarity, 3);
@@ -630,6 +676,15 @@ public class AiNarrativeTests
             new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
 
         Assert.Equal(2, result.Pairs.Count);
+        // Every thread pair was tested, not only the displayed ones: 2
+        // clusters on each side = 4 candidate pairs, 2 above the display bar.
+        Assert.Equal(4, result.TestedPairs);
+        Assert.All(result.Pairs, p =>
+        {
+            Assert.InRange(p.PValue, 0.0, 1.0);
+            Assert.True(p.AdjustedPValue >= p.PValue - 1e-12);
+            Assert.Equal(p.AdjustedPValue <= 0.05, p.Significant);
+        });
         var first = result.Pairs[0];
         Assert.True(first.AMembers.Count > 1 && first.BMembers.Count > 1);
         var last = result.Pairs[^1];
@@ -757,6 +812,8 @@ public class AiNarrativeTests
             new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
         Assert.Empty(result.Pairs);
         Assert.Equal(0, result.DuplicatePairsSkipped);
+        Assert.Equal(0, result.TestedPairs);
+        Assert.Equal("", result.EmbeddingModel);
     }
 
     [Fact]

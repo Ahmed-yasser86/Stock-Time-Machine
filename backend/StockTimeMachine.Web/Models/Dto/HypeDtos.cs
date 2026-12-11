@@ -19,7 +19,9 @@ public sealed record HypeResemblanceDto(
     double Similarity,
     string Kind,
     // Same provenance rule as supporters; "" = unknown (no badge).
-    string NewsSource);
+    string NewsSource,
+    // Exact embedding model behind the similarity ("" when disabled).
+    string EmbeddingModel);
 
 public sealed record HypeReactionDto(DateOnly Date, decimal Close);
 

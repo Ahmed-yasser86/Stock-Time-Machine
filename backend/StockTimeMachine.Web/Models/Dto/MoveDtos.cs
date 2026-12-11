@@ -91,7 +91,8 @@ public sealed record NarrativesResponse(
     int ExpansionNew,
     int ExpansionRelevant,
     string ClusteringMethod,
-    IReadOnlyList<TopicClusterDto> Topics);
+    IReadOnlyList<TopicClusterDto> Topics,
+    string EmbeddingModel);
 
 public sealed record NewsCandidateDto(
     MoveNewsDto Article,
@@ -138,14 +139,19 @@ public sealed record CrossThreadPairDto(
     double? CohesionB,
     IReadOnlyList<string> SharedTerms,
     IReadOnlyList<CrossThreadArticleDto> AMembers,
-    IReadOnlyList<CrossThreadArticleDto> BMembers);
+    IReadOnlyList<CrossThreadArticleDto> BMembers,
+    double PValue,
+    double AdjustedPValue,
+    bool Significant);
 
 public sealed record CompareThreadsResponse(
     IReadOnlyList<string> Symbols,
     DateOnly AsOfDate,
     string NewsSource,
     IReadOnlyList<CrossThreadPairDto> Pairs,
-    int DuplicatePairsSkipped);
+    int DuplicatePairsSkipped,
+    int TestedPairs,
+    string EmbeddingModel);
 
 public sealed record CopilotBriefResponse(
     string Symbol,
