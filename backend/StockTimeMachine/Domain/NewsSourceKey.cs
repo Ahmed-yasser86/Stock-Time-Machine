@@ -12,18 +12,7 @@ public static class NewsSourceKey
     public const string Other = "other";
 
     // Cloud is matched before plain GDELT because its label contains both.
-    public static string For(string? source)
-    {
-        if (string.IsNullOrWhiteSpace(source))
-            return Other;
-        if (source.Contains("GDELT Cloud", StringComparison.OrdinalIgnoreCase))
-            return GdeltCloud;
-        if (source.Contains("Alpha Vantage", StringComparison.OrdinalIgnoreCase))
-            return AlphaVantage;
-        if (source.Contains("MarketAux", StringComparison.OrdinalIgnoreCase))
-            return MarketAux;
-        if (source.Contains("GDELT", StringComparison.OrdinalIgnoreCase))
-            return Gdelt;
-        return Other;
-    }
+    // The identity type owns the mapping; this key facade keeps the entity and
+    // the persisted column vocabulary in one place.
+    public static string For(string? source) => NewsSource.ForLabel(source).Key;
 }

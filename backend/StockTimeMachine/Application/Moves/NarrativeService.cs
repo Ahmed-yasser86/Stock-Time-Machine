@@ -91,7 +91,7 @@ public class NarrativeService : INarrativeService
         // Bounded retrieval expansion: too few relevant articles triggers a
         // keyword-expansion round before clustering (GDELT family only).
         if (verdicts.Count > 0 && result.RelevantCount < MinRelevantEvidence &&
-            selected == NewsSources.Gdelt)
+            NewsSource.ForSelection(newsSource).Key == NewsSourceKey.Gdelt)
         {
             progress?.Report(new SnapshotProgress("clustering", "started",
                 $"only {result.RelevantCount} relevant — expanding retrieval"));
@@ -730,13 +730,6 @@ public class NarrativeService : INarrativeService
         }
     }
 
-    private static bool IsFromSource(NewsArticle article, string newsSource)
-    {
-        var source = article.Source ?? "";
-        if (newsSource == NewsSources.AlphaVantage)
-            return source.Contains("Alpha Vantage", StringComparison.OrdinalIgnoreCase);
-        if (newsSource == NewsSources.MarketAux)
-            return source.Contains("MarketAux", StringComparison.OrdinalIgnoreCase);
-        return source.Contains("GDELT", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsFromSource(NewsArticle article, string newsSource) =>
+        NewsSource.ForSelection(newsSource).MatchesLabel(article.Source);
 }

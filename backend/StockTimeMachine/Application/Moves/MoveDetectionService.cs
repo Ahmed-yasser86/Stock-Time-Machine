@@ -398,8 +398,10 @@ public class MoveDetectionService : IMoveDetectionService
         // Throttle-aware: when the adaptive rhythm already knows this source
         // is throttled, a refresh would only burn minutes of backoff for rows
         // we likely cannot get. Serve the stale cache honestly instead.
-        if ((newsSource == NewsSources.Gdelt || newsSource == NewsSources.MarketAux) &&
-            RateLimiterRegistry.TryGet(newsSource == NewsSources.Gdelt ? "gdelt" : "marketaux")?.Recent429s > 0)
+        var selected = NewsSource.ForSelection(newsSource);
+        var limiterKey = selected.Key == NewsSourceKey.Gdelt ? "gdelt"
+            : selected.Key == NewsSourceKey.MarketAux ? "marketaux" : null;
+        if (limiterKey is not null && RateLimiterRegistry.TryGet(limiterKey)?.Recent429s > 0)
         {
             _logger.LogInformation("Skipping stale news refresh for {Symbol}: {Source} currently throttled", symbol, newsSource);
             return;
@@ -462,13 +464,6 @@ public class MoveDetectionService : IMoveDetectionService
 
     // Same source-membership rule as the snapshot engine: cached rows carry
     // their origin in Source, so per-source filtering never mixes providers.
-    private static bool IsFromSource(NewsArticle article, string newsSource)
-    {
-        var source = article.Source ?? "";
-        if (newsSource == NewsSources.AlphaVantage)
-            return source.Contains("Alpha Vantage", StringComparison.OrdinalIgnoreCase);
-        if (newsSource == NewsSources.MarketAux)
-            return source.Contains("MarketAux", StringComparison.OrdinalIgnoreCase);
-        return source.Contains("GDELT", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsFromSource(NewsArticle article, string newsSource) =>
+        NewsSource.ForSelection(newsSource).MatchesLabel(article.Source);
 }

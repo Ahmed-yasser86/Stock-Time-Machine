@@ -18,12 +18,8 @@ public static class KnowableNews
 
     public static bool MatchesSource(NewsArticle n, string? newsSource)
     {
-        if (newsSource == NewsSources.AlphaVantage)
-            return n.Source.Contains("Alpha Vantage");
-        if (newsSource == NewsSources.MarketAux)
-            return n.Source.Contains("MarketAux");
-        if (!string.IsNullOrEmpty(newsSource))
-            return n.Source.Contains("GDELT");
-        return true;
+        if (string.IsNullOrEmpty(newsSource))
+            return true;
+        return NewsSource.ForSelection(newsSource).MatchesLabel(n.Source);
     }
 }

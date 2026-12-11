@@ -166,7 +166,7 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
             // cutoff: a row dated D+1 is excluded even though its midnight
             // instant precedes end-of-day-D Eastern. Same rule SEC filings
             // already follow (see StartOfDayAfterUtc).
-            .Where(n => n.SourceKey != NewsSources.GdeltCloud || n.PublishedAt < dayAfter)
+            .Where(n => n.SourceKey != NewsSourceKey.GdeltCloud || n.PublishedAt < dayAfter)
             .OrderByDescending(n => n.PublishedAt)
             .ToListAsync(ct);
     }
@@ -451,18 +451,19 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
             // Calendar-day bound for GDELT Cloud day-granularity rows (see
             // overload above): story_date D+1 at midnight UTC must not leak
             // into an as-of-D read through the Eastern-evening cutoff tail.
-            .Where(n => n.SourceKey != NewsSources.GdeltCloud || n.PublishedAt < dayAfter);
+            .Where(n => n.SourceKey != NewsSourceKey.GdeltCloud || n.PublishedAt < dayAfter);
         // Same membership rule as every service-side IsFromSource: cached rows
         // carry their origin in Source, so per-source reads never mix providers.
-        if (newsSource == NewsSources.AlphaVantage)
-            query = query.Where(n => n.SourceKey == NewsSources.AlphaVantage);
-        else if (newsSource == NewsSources.MarketAux)
-            query = query.Where(n => n.SourceKey == NewsSources.MarketAux);
-        else if (!string.IsNullOrEmpty(newsSource))
-            // The user-facing "GDELT" selection covers both the keyless API
-            // and the authenticated Cloud API.
-            query = query.Where(n => n.SourceKey == NewsSources.Gdelt ||
-                                     n.SourceKey == NewsSources.GdeltCloud);
+        var selected = NewsSource.ForSelection(newsSource);
+        if (!string.IsNullOrEmpty(newsSource))
+        {
+            query = selected.IsGdeltFamily
+                // The user-facing "GDELT" selection covers both the keyless API
+                // and the authenticated Cloud API.
+                ? query.Where(n => n.SourceKey == NewsSourceKey.Gdelt ||
+                                   n.SourceKey == NewsSourceKey.GdeltCloud)
+                : query.Where(n => n.SourceKey == selected.Key);
+        }
         return await query
             .OrderByDescending(n => n.PublishedAt)
             .ToListAsync(ct);

@@ -13,24 +13,11 @@ public static class NewsSources
     public const string AlphaVantage = NewsSourceKey.AlphaVantage;
     public const string MarketAux = NewsSourceKey.MarketAux;
 
-    public static string Normalize(string? source)
-    {
-        if (string.Equals(source, AlphaVantage, StringComparison.OrdinalIgnoreCase))
-            return AlphaVantage;
-        if (string.Equals(source, MarketAux, StringComparison.OrdinalIgnoreCase))
-            return MarketAux;
-        if (string.Equals(source, GdeltCloud, StringComparison.OrdinalIgnoreCase))
-            return GdeltCloud;
-        return Gdelt;
-    }
+    public static string Normalize(string? source) => NewsSource.ForSelection(source).Key;
 
     // Provider label -> stable key (domain mapping). Unlike Normalize, an
     // unknown label stays "other" instead of being silently treated as GDELT.
     public static string KeyFor(string? source) => NewsSourceKey.For(source);
 
-    public static string DisplayName(string? source) =>
-        Normalize(source) == AlphaVantage ? "Alpha Vantage"
-        : Normalize(source) == MarketAux ? "MarketAux"
-        : Normalize(source) == GdeltCloud ? "GDELT Cloud"
-        : "GDELT";
+    public static string DisplayName(string? source) => NewsSource.ForSelection(source).DisplayName;
 }

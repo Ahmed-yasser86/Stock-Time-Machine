@@ -383,13 +383,6 @@ public class CopilotService : ICopilotService
         return inputs;
     }
 
-    private static bool IsFromSource(NewsArticle article, string newsSource)
-    {
-        var source = article.Source ?? "";
-        if (newsSource == NewsSources.AlphaVantage)
-            return source.Contains("Alpha Vantage", StringComparison.OrdinalIgnoreCase);
-        if (newsSource == NewsSources.MarketAux)
-            return source.Contains("MarketAux", StringComparison.OrdinalIgnoreCase);
-        return source.Contains("GDELT", StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsFromSource(NewsArticle article, string newsSource) =>
+        NewsSource.ForSelection(newsSource).MatchesLabel(article.Source);
 }
