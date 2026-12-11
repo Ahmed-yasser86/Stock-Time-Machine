@@ -76,7 +76,8 @@ public class CompareController : ControllerBase
             NewsSource: selectedNewsSource,
             Pairs: result.Pairs.Select(p => new CrossThreadPairDto(
                 p.ASymbol, p.ATitle, p.BSymbol, p.BTitle, p.Similarity,
-                p.MeanSimilarity, p.CohesionA, p.CohesionB,
+                p.MeanSimilarity, p.BestMatch, p.BestMatchShared, p.BestMatchSpecific,
+                p.CohesionA, p.CohesionB,
                 p.SharedTerms,
                 p.AMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),
                 p.BMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),

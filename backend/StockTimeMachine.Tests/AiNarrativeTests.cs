@@ -630,6 +630,11 @@ public class AiNarrativeTests
         // per-thread cohesion are separate dimensions, not one blended score.
         Assert.Equal(0.991, pair.Similarity, 3);
         Assert.Equal(0.896, pair.MeanSimilarity, 3);
+        // BBM: harmonic mean of the directed best-match averages (0.971 and
+        // 0.966), i.e. 0.968. Both threads are fully covered at the 0.5 bar.
+        Assert.Equal(0.968, pair.BestMatch, 3);
+        Assert.Equal(1, pair.BestMatchShared, 3);
+        Assert.Equal(0, pair.BestMatchSpecific, 3);
         Assert.Equal(0.9, pair.CohesionA!.Value, 3);
         Assert.Equal(0.888, pair.CohesionB!.Value, 3);
         // Vocabulary overlap is reported alongside, never as the ranking.
@@ -726,6 +731,55 @@ public class AiNarrativeTests
         Assert.Equal("Zebra alpha yakking quantum vectors", pair.ATitle);
         Assert.Equal("Brief note on semiconductors broadly defined here", pair.BTitle);
         Assert.True(pair.MeanSimilarity < pair.Similarity);
+    }
+
+    [Fact]
+    public async Task CrossThreadSimilarity_RanksCoverageOverUniformPeak()
+    {
+        // Two thread pairs, both multi-article on each side.
+        // P: every cross pair is 0.86 -> mean 0.86, BBM 0.86.
+        // Q: AAA sits on one direction; BBB holds one 0.99 article and two
+        //    0.78 articles -> mean 0.85, but both sides' best matches are
+        //    high, so BBM is 0.915. Ranking by mean puts P first; the
+        //    coverage-aware best match must put Q first.
+        var db = NewDb();
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+        // Retrieval is newest-first, so dates fix which vector each doc gets.
+        await repo.StoreNews("AAA", new[]
+        {
+            Doc("aP0", "AAA", "P alpha", "2020-01-01"),
+            Doc("aP1", "AAA", "P alpha", "2020-01-02"),
+            Doc("aP2", "AAA", "P alpha", "2020-01-03"),
+            Doc("aQ0", "AAA", "Q alpha thread title", "2020-01-04"),
+            Doc("aQ1", "AAA", "Q alpha thread title", "2020-01-05"),
+            Doc("aQ2", "AAA", "Q alpha thread title", "2020-01-06"),
+        });
+        await repo.StoreNews("BBB", new[]
+        {
+            Doc("bP0", "BBB", "P beta", "2020-01-01"),
+            Doc("bP1", "BBB", "P beta", "2020-01-02"),
+            Doc("bP2", "BBB", "P beta", "2020-01-03"),
+            Doc("bQ1", "BBB", "Q beta thread title", "2020-01-06"),
+            Doc("bQ2", "BBB", "Q beta thread title", "2020-01-07"),
+            Doc("bQ0", "BBB", "Q beta thread title", "2020-01-08"),
+        });
+        var uP = new float[] { 1f, 0f, 0f, 0f };
+        var uQ = new float[] { 0f, 0f, 1f, 0f };
+        var pB = new float[] { 0.86f, 0.51029f, 0f, 0f };
+        var qB0 = new float[] { 0f, 0f, 0.99f, 0.14107f };
+        var qBv = new float[] { 0f, 0f, 0.78f, 0.62578f };
+        var sut = CrossSut(db, new ScriptedGeminiStub(new[]
+        {
+            uQ, uQ, uQ, uP, uP, uP,
+            qB0, qBv, qBv, pB, pB, pB,
+        }));
+
+        var result = await sut.CrossThreadSimilarity(
+            new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        Assert.Equal(2, result.Pairs.Count);
+        Assert.Equal(4, result.TestedPairs);
+        Assert.StartsWith("Q", result.Pairs[0].ATitle);
     }
 
     [Fact]

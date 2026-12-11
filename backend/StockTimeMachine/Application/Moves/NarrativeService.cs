@@ -601,6 +601,11 @@ public class NarrativeService : INarrativeService
                     // Duplicates are excluded from the null pool: near-identical
                     // content is not representative of unrelated pairs.
                     nullPool.AddRange(cross);
+                    // The max pair stays the discovery value and the null-model
+                    // statistic; BBM answers the separate question of whether
+                    // the threads as wholes are covered on both sides.
+                    var match = NarrativeBestMatch.Compare(
+                        MemberUnits(ac, aVec, aDocs), MemberUnits(bc, bVec, bDocs));
                     tested.Add((new CrossThreadPair
                     {
                         ASymbol = aSym,
@@ -609,6 +614,9 @@ public class NarrativeService : INarrativeService
                         BTitle = bDocs[bc.MaxBy(k => bDocs[k].Title.Length)].Title,
                         Similarity = Math.Round(best, 3),
                         MeanSimilarity = Math.Round(sum / count, 3),
+                        BestMatch = Math.Round(match.Overall, 3),
+                        BestMatchShared = Math.Round(match.Shared, 3),
+                        BestMatchSpecific = Math.Round(match.Specific, 3),
                         CohesionA = MeanInternal(aVec, ac),
                         CohesionB = MeanInternal(bVec, bc),
                         SharedTerms = aTerms[aClusters.IndexOf(ac)]
@@ -639,7 +647,8 @@ public class NarrativeService : INarrativeService
             {
                 // Max-pair cosine is the candidate gate only: one hot article
                 // pair can lift it while the threads as wholes are unrelated.
-                // Rank by cross-thread mean, and keep pairs touching a
+                // Rank by bidirectional best match (coverage on both sides),
+                // then by cross-thread mean, and keep pairs touching a
                 // singleton thread in a provisional tail — a singleton has no
                 // cross-thread mean distinct from its single pair, so ordering
                 // it by max would present noise as a relationship.
@@ -647,6 +656,7 @@ public class NarrativeService : INarrativeService
                     .Where(t => t.Pair.Similarity >= PairThreshold)
                     .Select(t => t.Pair)
                     .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
+                    .ThenByDescending(p => p.BestMatch)
                     .ThenByDescending(p => p.MeanSimilarity)
                     .ThenByDescending(p => p.Similarity)
                     .Take(MaxPairs).ToList(),
@@ -661,6 +671,14 @@ public class NarrativeService : INarrativeService
             return empty;
         }
     }
+
+    // Thread members as narrative units keyed by article id: the same cached
+    // row on both sides is one item twice and must not match itself.
+    private static IReadOnlyList<NarrativeUnit> MemberUnits(
+        List<int> members, IReadOnlyList<float[]> vectors, List<NewsArticle> docs) =>
+        members.Select(k => new NarrativeUnit(
+                vectors[k].Select(x => (double)x).ToArray(), 1, docs[k].Id))
+            .ToList();
 
     // Mean internal pairwise cosine; null on singletons (no pairs to average).
     private static double? MeanInternal(IReadOnlyList<float[]> vectors, List<int> members)
