@@ -217,7 +217,8 @@ public class ApiContractTests : IClassFixture<ApiContractTests.Factory>
             var stale = services
                 .Where(d => d.ServiceType == typeof(DbContextOptions<T>) ||
                             d.ServiceType == typeof(DbContextOptions) ||
-                            d.ServiceType == typeof(T))
+                            d.ServiceType == typeof(T) ||
+                            d.ServiceType == typeof(IDbContextFactory<T>))
                 .ToList();
             foreach (var d in stale) services.Remove(d);
 
@@ -225,6 +226,12 @@ public class ApiContractTests : IClassFixture<ApiContractTests.Factory>
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .Options);
             services.AddScoped<T>();
+            services.AddScoped<IDbContextFactory<T>>(sp =>
+            {
+                var options = sp.GetRequiredService<DbContextOptions<T>>();
+                return new DelegateDbContextFactory<T>(
+                    () => (T)Activator.CreateInstance(typeof(T), options)!);
+            });
         }
     }
 

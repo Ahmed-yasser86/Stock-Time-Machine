@@ -120,4 +120,41 @@ public class ConditionalGetTests : IClassFixture<ApiContractTests.Factory>
         Assert.Null(response.Headers.ETag);
         Assert.Null(response.Headers.CacheControl);
     }
+
+    // HEAD must reach the endpoint and receive the same validators as GET,
+    // with the GET representation's length and no body.
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/api/timemachine/methodology")]
+    public async Task Head_ImmutableGet_CarriesValidatorAndContentLengthWithoutBody(string path)
+    {
+        var client = _factory.CreateClient();
+        var get = await client.GetAsync(path);
+        var getLength = (await get.Content.ReadAsByteArrayAsync()).Length;
+
+        using var request = new HttpRequestMessage(HttpMethod.Head, path);
+        var head = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        Assert.NotNull(head.Headers.ETag);
+        Assert.Equal(getLength, head.Content.Headers.ContentLength);
+        Assert.Empty(await head.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/api/timemachine/methodology")]
+    public async Task Head_MatchingIfNoneMatch_Returns304WithoutContentLength(string path)
+    {
+        var client = _factory.CreateClient();
+        var get = await client.GetAsync(path);
+        var etag = get.Headers.ETag!;
+
+        using var request = new HttpRequestMessage(HttpMethod.Head, path);
+        request.Headers.IfNoneMatch.Add(etag);
+        var head = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotModified, head.StatusCode);
+        Assert.Null(head.Content.Headers.ContentLength);
+    }
 }

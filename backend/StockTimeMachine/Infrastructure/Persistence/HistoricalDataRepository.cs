@@ -97,31 +97,52 @@ public class HistoricalDataRepository : IHistoricalDataRepository, IPriceReposit
         }
         catch (DbUpdateException ex)
         {
-            // Concurrent jobs can still race the check above: fall back to
-            // row-by-row insertion, skipping conflicts, so one duplicate never
-            // voids the batch. Tracker is reset first (failed SaveChanges
-            // leaves it unusable).
-            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying row-by-row", symbol);
-            foreach (var entry in _db.ChangeTracker.Entries().ToList())
-                entry.State = EntityState.Detached;
-            stored = 0;
-            foreach (var article in fresh)
-            {
-                try
-                {
-                    _db.NewsArticles.Add(article);
-                    await _db.SaveChangesAsync(ct);
-                    stored++;
-                }
-                catch (DbUpdateException dup)
-                {
-                    _logger.LogDebug(dup, "Skipping duplicate article {Id}", article.Id);
-                    foreach (var entry in _db.ChangeTracker.Entries().ToList())
-                        entry.State = EntityState.Detached;
-                }
-            }
+            // Concurrent jobs can still race the check above. EF Core may
+            // report the whole failed batch in Entries, so a listed row is
+            // not necessarily the duplicate: retry one row at a time and
+            // detach only the row that actually fails. Unrelated pending
+            // changes tracked in this context are left alone.
+            _logger.LogWarning(ex, "News batch insert collided for {Symbol}; retrying row by row", symbol);
+            stored = await SaveNewsRowByRowAsync(fresh, symbol, ct);
         }
         _logger.LogInformation("Stored {Count} news articles for {Symbol}", stored, symbol);
+    }
+
+    private async Task<int> SaveNewsRowByRowAsync(
+        List<NewsArticle> pending, string symbol, CancellationToken ct)
+    {
+        // The failed batch is still tracked as Added; clear only news rows so
+        // each retry attempt is isolated.
+        foreach (var entry in _db.ChangeTracker.Entries<NewsArticle>()
+                     .Where(e => e.State == EntityState.Added)
+                     .ToList())
+            entry.State = EntityState.Detached;
+
+        var stored = 0;
+        foreach (var article in pending)
+        {
+            _db.NewsArticles.Add(article);
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+                stored++;
+            }
+            catch (DbUpdateException dup)
+            {
+                var reported = dup.Entries
+                    .Select(e => e.Entity)
+                    .OfType<NewsArticle>()
+                    .ToHashSet(ReferenceEqualityComparer.Instance);
+                if (!reported.Contains(article))
+                    throw;
+                _logger.LogDebug(dup, "Skipping duplicate article {Id} for {Symbol}", article.Id, symbol);
+                foreach (var entry in _db.ChangeTracker.Entries<NewsArticle>()
+                             .Where(e => ReferenceEquals(e.Entity, article))
+                             .ToList())
+                    entry.State = EntityState.Detached;
+            }
+        }
+        return stored;
     }
 
     public async Task<IReadOnlyList<SecFiling>> GetFilingsAsOf(string companySymbol, DateOnly asOfDate, CancellationToken ct = default)

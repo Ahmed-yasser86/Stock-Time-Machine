@@ -123,7 +123,9 @@ public class InvestigationJobConcurrencyScenarioTests
             int maxConcurrent = 2, double timeoutMinutes = 60,
             Func<IInvestigationJobStore>? storeFactory = null)
         {
-            storeFactory ??= () => new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance);
+            storeFactory ??= () => new InvestigationJobStore(
+                new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance);
             var options = Microsoft.Extensions.Options.Options.Create(
                 new JobsOptions { TimeoutMinutes = timeoutMinutes, MaxConcurrent = maxConcurrent });
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
@@ -140,7 +142,8 @@ public class InvestigationJobConcurrencyScenarioTests
                 .UseInMemoryDatabase(_dbName).Options);
 
         public InvestigationJobStore Store =>
-            new(NewDb(), NullLogger<InvestigationJobStore>.Instance);
+            new(new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance);
 
         public async Task<InvestigationJob?> WaitForTerminal(string id, int tries = 200)
         {

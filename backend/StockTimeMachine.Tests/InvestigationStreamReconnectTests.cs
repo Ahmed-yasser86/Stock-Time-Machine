@@ -30,7 +30,8 @@ public class InvestigationStreamReconnectTests
                 .UseInMemoryDatabase(_dbName).Options);
 
         public InvestigationJobStore Store =>
-            new(NewDb(), NullLogger<InvestigationJobStore>.Instance);
+            new(new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance);
 
         public MovesController Controller()
         {

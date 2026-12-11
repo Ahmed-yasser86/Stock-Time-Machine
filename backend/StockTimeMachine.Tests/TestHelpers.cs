@@ -1,6 +1,21 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 
 namespace StockTimeMachine.Tests;
+
+// Minimal IDbContextFactory for tests: every call builds a fresh context from
+// the supplied delegate, so a test can prove a long-lived consumer disposes
+// each context instead of holding one for its whole lifetime.
+public sealed class DelegateDbContextFactory<T> : IDbContextFactory<T> where T : DbContext
+{
+    private readonly Func<T> _create;
+
+    public DelegateDbContextFactory(Func<T> create) => _create = create;
+
+    public T CreateDbContext() => _create();
+
+    public Task<T> CreateDbContextAsync(CancellationToken ct = default) => Task.FromResult(_create());
+}
 
 // Canned HTTP handler so provider tests never touch the network.
 public sealed class StubHttpMessageHandler : HttpMessageHandler

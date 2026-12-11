@@ -99,7 +99,8 @@ public class InvestigationJobTests
                 .UseInMemoryDatabase(_dbName).Options);
         public InvestigationJobRunner Runner { get; }
         public InvestigationJobStore Store =>
-            new(NewScopedDb(), NullLogger<InvestigationJobStore>.Instance);
+            new(new DelegateDbContextFactory<StockTimeMachineDbContext>(NewScopedDb),
+                NullLogger<InvestigationJobStore>.Instance);
 
         public Harness(IMoveDetectionService moves, INarrativeService narratives, double timeoutMinutes = 60, int maxConcurrent = 2)
         {
@@ -107,7 +108,9 @@ public class InvestigationJobTests
                 new JobsOptions { TimeoutMinutes = timeoutMinutes, MaxConcurrent = maxConcurrent });
             var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
             {
-                [typeof(IInvestigationJobStore)] = new InvestigationJobStore(NewScopedDb(), NullLogger<InvestigationJobStore>.Instance),
+                [typeof(IInvestigationJobStore)] = new InvestigationJobStore(
+                    new DelegateDbContextFactory<StockTimeMachineDbContext>(NewScopedDb),
+                    NullLogger<InvestigationJobStore>.Instance),
                 [typeof(IMoveDetectionService)] = moves,
                 [typeof(INarrativeService)] = narratives,
             }));
@@ -131,9 +134,9 @@ public class InvestigationJobTests
     [Fact]
     public async Task ReapStale_UsesStartTimeNotCreationTime()
     {
-        using var db = new StockTimeMachineDbContext(
-            new DbContextOptionsBuilder<StockTimeMachineDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var options = new DbContextOptionsBuilder<StockTimeMachineDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        using var db = new StockTimeMachineDbContext(options);
         db.InvestigationJobs.Add(new InvestigationJob
         {
             Id = "job-1",
@@ -144,7 +147,10 @@ public class InvestigationJobTests
             UpdatedAtUtc = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
-        var store = new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance);
+        var store = new InvestigationJobStore(
+            new DelegateDbContextFactory<StockTimeMachineDbContext>(
+                () => new StockTimeMachineDbContext(options)),
+            NullLogger<InvestigationJobStore>.Instance);
 
         await store.ReapStaleAsync(TimeSpan.FromMinutes(30));
 
@@ -163,12 +169,13 @@ public class InvestigationJobTests
         StockTimeMachineDbContext NewDb() => new(
             new DbContextOptionsBuilder<StockTimeMachineDbContext>()
                 .UseInMemoryDatabase(dbName).Options);
-        using var pollingDb = NewDb();
         var pollingStore = new InvestigationJobStore(
-            pollingDb, NullLogger<InvestigationJobStore>.Instance);
+            new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+            NullLogger<InvestigationJobStore>.Instance);
         using var runnerDb = NewDb();
         var runnerStore = new InvestigationJobStore(
-            runnerDb, NullLogger<InvestigationJobStore>.Instance);
+            new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+            NullLogger<InvestigationJobStore>.Instance);
 
         runnerDb.InvestigationJobs.Add(new InvestigationJob
         {
@@ -213,8 +220,9 @@ public class InvestigationJobTests
                 });
             await seed.SaveChangesAsync();
         }
-        using var db = NewDb();
-        var store = new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance);
+        var store = new InvestigationJobStore(
+            new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+            NullLogger<InvestigationJobStore>.Instance);
 
         var first = await store.ListForBackfillAsync(0, 2);
         var second = await store.ListForBackfillAsync(2, 2);
@@ -381,7 +389,9 @@ public class InvestigationJobTests
             new DbContextOptionsBuilder<StockTimeMachineDbContext>()
                 .UseInMemoryDatabase(dbName).Options);
         var store = new CountingJobStore(
-            new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance));
+            new InvestigationJobStore(
+                new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance));
         var factory = new MapScopeFactory(() => new MapProvider(new Dictionary<Type, object>
         {
             [typeof(IInvestigationJobStore)] = store,
@@ -409,7 +419,9 @@ public class InvestigationJobTests
         var factory = new MapScopeFactory(() =>
         {
             var store = new CountingJobStore(
-                new InvestigationJobStore(NewDb(), NullLogger<InvestigationJobStore>.Instance));
+                new InvestigationJobStore(
+                    new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                    NullLogger<InvestigationJobStore>.Instance));
             stores.Add(store);
             return new MapProvider(new Dictionary<Type, object>
             {
@@ -427,8 +439,9 @@ public class InvestigationJobTests
         for (var i = 0; i < 100 && (job is null || !JobStatuses.IsTerminal(job.Status)); i++)
         {
             await Task.Delay(50);
-            using var db = NewDb();
-            job = await new InvestigationJobStore(db, NullLogger<InvestigationJobStore>.Instance).GetAsync(id);
+            job = await new InvestigationJobStore(
+                new DelegateDbContextFactory<StockTimeMachineDbContext>(NewDb),
+                NullLogger<InvestigationJobStore>.Instance).GetAsync(id);
         }
         Assert.NotNull(job);
         Assert.Equal(JobStatuses.Complete, job!.Status);
