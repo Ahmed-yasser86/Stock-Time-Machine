@@ -3,7 +3,10 @@ namespace StockTimeMachine;
 // One narrative in a company's narrative set: a unit vector (a thread pool or
 // cluster centroid) and its weight (how much of the company it represents).
 // Weights need not be normalized; Compare normalizes them to one.
-public readonly record struct NarrativeUnit(double[] Vector, double Weight = 1);
+// Key optionally names the underlying item (for example a cached article id).
+// Two units with the same non-null key are the same item seen from both sides
+// and never match each other: an item cannot be its own counterpart.
+public readonly record struct NarrativeUnit(double[] Vector, double Weight = 1, string? Key = null);
 
 // Bidirectional best match answer. Overall is the symmetric score; Shared is
 // the matched narrative mass (the smaller of the two sides' matched masses) and
@@ -51,8 +54,8 @@ public static class NarrativeBestMatch
         if (a is null || b is null || a.Count == 0 || b.Count == 0)
             return NarrativeMatch.Empty;
 
-        var (av, ap) = Prepare(a);
-        var (bv, bq) = Prepare(b);
+        var (av, ap, ak) = Prepare(a);
+        var (bv, bq, bk) = Prepare(b);
         if (av.Length == 0 || bv.Length == 0)
             return NarrativeMatch.Empty;
 
@@ -61,7 +64,7 @@ public static class NarrativeBestMatch
         {
             double best = 0;
             for (int j = 0; j < bv.Length; j++)
-                best = Math.Max(best, Dot(av[i], bv[j]));
+                best = Math.Max(best, SameItem(ak[i], bk[j]) ? 0 : Dot(av[i], bv[j]));
             aSide += ap[i] * Math.Max(0, best);
             if (best >= MatchThreshold) aMatched += ap[i];
         }
@@ -69,7 +72,7 @@ public static class NarrativeBestMatch
         {
             double best = 0;
             for (int i = 0; i < av.Length; i++)
-                best = Math.Max(best, Dot(av[i], bv[j]));
+                best = Math.Max(best, SameItem(ak[i], bk[j]) ? 0 : Dot(av[i], bv[j]));
             bSide += bq[j] * Math.Max(0, best);
             if (best >= MatchThreshold) bMatched += bq[j];
         }
@@ -94,11 +97,14 @@ public static class NarrativeBestMatch
 
     // Unit-normalizes every vector and normalizes weights to sum one. Empty and
     // zero vectors are dropped; all-zero weights fall back to equal weights so
-    // an unweighted set still has a distribution.
-    private static (double[][] Vectors, double[] Weights) Prepare(IReadOnlyList<NarrativeUnit> units)
+    // an unweighted set still has a distribution. Keys stay aligned with the
+    // kept vectors.
+    private static (double[][] Vectors, double[] Weights, string?[] Keys) Prepare(
+        IReadOnlyList<NarrativeUnit> units)
     {
         var vectors = new List<double[]>(units.Count);
         var weights = new List<double>(units.Count);
+        var keys = new List<string?>(units.Count);
         foreach (var unit in units)
         {
             if (unit.Vector is not { Length: > 0 }) continue;
@@ -106,9 +112,10 @@ public static class NarrativeBestMatch
             if (unitVector.All(x => x == 0)) continue;
             vectors.Add(unitVector);
             weights.Add(Math.Max(unit.Weight, 0));
+            keys.Add(unit.Key);
         }
         if (vectors.Count == 0)
-            return (Array.Empty<double[]>(), Array.Empty<double>());
+            return (Array.Empty<double[]>(), Array.Empty<double>(), Array.Empty<string?>());
 
         var total = weights.Sum();
         if (total <= 0)
@@ -117,8 +124,12 @@ public static class NarrativeBestMatch
         else
             for (int i = 0; i < weights.Count; i++)
                 weights[i] /= total;
-        return (vectors.ToArray(), weights.ToArray());
+        return (vectors.ToArray(), weights.ToArray(), keys.ToArray());
     }
+
+    // Same non-null key means the same underlying item on both sides.
+    private static bool SameItem(string? a, string? b) =>
+        a is not null && b is not null && string.Equals(a, b, StringComparison.Ordinal);
 
     private static double[] Normalize(double[] v)
     {
