@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { API_BASE, ApiError, api } from '../lib/api';
 import { recordInvestigation } from '../lib/recentInvestigations';
 import { fmtDate, fmtPct } from '../lib/format';
+import { breakdownUncertainty } from '../lib/uncertainty';
 import { whyNoMoves } from '../lib/whyEmpty';
 import { newsSourceLabel, type MovesResponse, type NarrativesResponse, type NewsSource } from '../types';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
@@ -303,6 +304,7 @@ export default function Moves() {
     refetch: () => setNonce((n) => n + 1),
   };
   const s = data.summary;
+  const uncertainty = breakdownUncertainty(data.uncertainty.components);
   const selectedMove = data.keyMoves.find((m) => m.date === selected) ?? null;
   const selectedRank = selectedMove ? data.keyMoves.indexOf(selectedMove) + 1 : 0;
 
@@ -318,7 +320,7 @@ export default function Moves() {
           {data.company.exchange && <Badge variant="outline">{data.company.exchange}</Badge>}
         </div>
         <p className="text-lg text-fg-muted">
-          The {s.tradingDays} trading days leading up to the decision (up to 100) —{' '}
+          The {s.tradingDays} trading days in the lens ending at the decision cutoff (up to 100) —{' '}
           <strong className="text-fg">{fmtDate(data.decisionDate)}</strong>.
         </p>
         <CutoffRule date={data.decisionDate} label="Lens ends here — decision moment" />
@@ -395,11 +397,19 @@ export default function Moves() {
               </Badge>
             </div>
             <ul className="space-y-1 text-sm">
-              {data.uncertainty.components.map((c) => (
+              {uncertainty.rows.map(({ component: c, effectiveWeight, points, excluded }) => (
                 <li key={c.name} className="flex flex-wrap gap-x-2">
-                  <span className="font-mono tabular text-fg-muted">
-                    {(c.weight * 100).toFixed(0)}% × {c.value.toFixed(3)}
-                  </span>
+                  {excluded ? (
+                    <span className="font-mono tabular text-fg-dim">excluded</span>
+                  ) : (
+                    <span
+                      className="font-mono tabular text-fg-muted"
+                      title={`Nominal weight ${(c.weight * 100).toFixed(0)}% before renormalizing over available components`}
+                      aria-label={`Effective weight ${(effectiveWeight * 100).toFixed(0)} percent, nominal weight ${(c.weight * 100).toFixed(0)} percent, value ${c.value.toFixed(4)}, ${points.toFixed(1)} points`}
+                    >
+                      {(effectiveWeight * 100).toFixed(0)}% × {c.value.toFixed(4)} = {points.toFixed(1)} pts
+                    </span>
+                  )}
                   <span className="font-medium">{c.name}</span>
                   {c.status !== 'measured' && (
                     <Badge variant="outline" className="text-[11px]">{c.status}</Badge>
@@ -408,6 +418,15 @@ export default function Moves() {
                 </li>
               ))}
             </ul>
+            <p className="text-xs text-fg-dim">
+              Percentages are effective weights: the score renormalizes over available components
+              {uncertainty.unavailableCount > 0
+                ? ` (${uncertainty.unavailableCount} unavailable ${uncertainty.unavailableCount === 1 ? 'is' : 'are'} excluded, never counted as zero)`
+                : ''}
+              ; the nominal weights of the available components sum to {uncertainty.weightSum.toFixed(2)}.
+              Values are 0–1 uncertainty contributions; points are 0–100 and sum to{' '}
+              {uncertainty.totalPoints.toFixed(1)} (reported score {data.uncertainty.score.toFixed(1)}).
+            </p>
             {data.uncertainty.model && (
               <p className="font-mono text-[11px] text-fg-dim">
                 {data.uncertainty.version} · sentiment {data.uncertainty.model}
@@ -444,7 +463,7 @@ export default function Moves() {
                     </p>
                   </div>
                   <dl className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm sm:grid-cols-4">
-                    <div><dt className="text-xs text-fg-dim">Volatility (ann.)</dt><dd className="font-mono tabular">{s.volatility.toFixed(2)}%</dd></div>
+                    <div><dt className="text-xs text-fg-dim" title="Annualized from daily close-to-close returns (× √252)">Volatility (ann.)</dt><dd className="font-mono tabular">{s.volatility.toFixed(2)}%</dd></div>
                     <div><dt className="text-xs text-fg-dim">Max drawdown</dt><dd className="font-mono tabular">{fmtPct(s.maxDrawdownPct)}</dd></div>
                     <div><dt className="text-xs text-fg-dim">Best day</dt><dd className="font-mono tabular">{s.bestDay ? `${fmtDate(s.bestDay)} (${fmtPct(s.bestDayReturnPct)})` : '—'}</dd></div>
                     <div><dt className="text-xs text-fg-dim">Worst day</dt><dd className="font-mono tabular">{s.worstDay ? `${fmtDate(s.worstDay)} (${fmtPct(s.worstDayReturnPct)})` : '—'}</dd></div>
