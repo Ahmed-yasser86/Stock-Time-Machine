@@ -44,6 +44,8 @@ export function TemporalRuler({
 
   const maxVol = Math.max(1, ...days.map((d) => d.volume ?? 0));
   const cutoffIndex = days.findIndex((d) => d.isFuture);
+  const firstDay = days[0]?.date;
+  const lastDay = days[days.length - 1]?.date;
 
   return (
     <div aria-label="Temporal ruler">
@@ -63,7 +65,7 @@ export function TemporalRuler({
                 onClick={() => onSelect(d.date)}
                 disabled={d.isFuture}
                 title={d.close !== null ? `${fmtDate(d.date)} — close ${fmtMoney(d.close)}` : `${fmtDate(d.date)} — no trading data`}
-                aria-label={d.close !== null ? `${fmtDate(d.date)}, close ${fmtMoney(d.close)}${d.isSelected ? ', selected' : ''}` : `${fmtDate(d.date)}, markets closed`}
+                aria-label={d.close !== null ? `${fmtDate(d.date)}, close ${fmtMoney(d.close)}${d.isSelected ? ', selected' : ''}` : `${fmtDate(d.date)}, no trading data`}
                 aria-current={d.isSelected ? 'date' : undefined}
                 className={`flex h-16 w-7 flex-col justify-end rounded-sm border p-[3px] transition-colors ${
                   d.isSelected
@@ -87,7 +89,9 @@ export function TemporalRuler({
         })}
       </div>
       <p className="mt-1 text-xs text-fg-dim">
-        Bar height ∝ volume. Vermilion marks your date; days past the cutoff rule are dimmed and not selectable.
+        {firstDay && lastDay ? `${fmtDate(firstDay)} → ${fmtDate(lastDay)} · ` : ''}
+        Bar height ∝ volume; the number under each bar is its day of month. Vermilion marks your
+        date; days past the cutoff rule are dimmed and not selectable.
       </p>
     </div>
   );

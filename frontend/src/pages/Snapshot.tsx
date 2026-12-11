@@ -224,6 +224,11 @@ function Dossier({ data }: { data: SnapshotResponse }) {
     data.outcome.price !== null && close !== null && close !== 0
       ? ((data.outcome.price - close) / close) * 100
       : null;
+  // The quote is the latest close at or before the selected date; on a
+  // weekend/holiday that is an earlier trading day (also warned server-side).
+  const priceDate = data.recentPrices[0]?.date ?? data.snapshotDate;
+  const outcomeDays = data.outcome.prices.length;
+  const outcomeLastDate = data.outcome.prices[outcomeDays - 1]?.date;
 
   const outcomeMarkers: ChartMarker[] = [
     ...data.outcome.filings.map((f) => ({ date: f.filedAt.slice(0, 10), label: `${f.formType} filed` })),
@@ -318,7 +323,12 @@ function Dossier({ data }: { data: SnapshotResponse }) {
             <CardContent className="space-y-4 pt-6">
               <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
                 <div>
-                  <p className="text-xs text-fg-dim">Closing Price — {fmtDate(data.snapshotDate)}</p>
+                  <p className="text-xs text-fg-dim">
+                    Closing price · {fmtDate(priceDate)}
+                    {priceDate !== data.snapshotDate
+                      ? ` (last trading day on or before ${fmtDate(data.snapshotDate)})`
+                      : ''}
+                  </p>
                   <p className="font-mono text-4xl font-semibold tabular">{fmtMoney(close)}</p>
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
@@ -404,7 +414,11 @@ function Dossier({ data }: { data: SnapshotResponse }) {
                   <div className="flex items-center gap-2">
                     <TrendIcon value={outcomeChange} />
                     <span className="font-mono text-2xl font-semibold tabular">{fmtPct(outcomeChange)}</span>
-                    <span className="text-xs text-fg-dim">30-day movement after {fmtDateShort(data.snapshotDate)}</span>
+                    <span className="text-xs text-fg-dim">
+                      over {outcomeDays} post-cutoff trading day{outcomeDays === 1 ? '' : 's'}:{' '}
+                      {fmtDateShort(priceDate)} close → {outcomeLastDate ? fmtDateShort(outcomeLastDate) : '—'} ·
+                      raw closes, unadjusted
+                    </span>
                   </div>
                 </div>
                 <Suspense fallback={<ChartFallback />}>
@@ -454,20 +468,25 @@ function Dossier({ data }: { data: SnapshotResponse }) {
             {data.outcome.liveQuote ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-accent p-3 text-sm">
                 <span className="font-medium">Live context (delayed, {data.outcome.liveQuote.source})</span>
-                {data.outcome.liveQuote.fromCache && (
-                  <span
-                    className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-fg-dim"
-                    title="Served from the 60-second per-symbol cache; the timestamp is the original fetch time"
-                  >
-                    cached
-                  </span>
-                )}
+                <span
+                  className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-fg-dim"
+                  title={
+                    data.outcome.liveQuote.fromCache
+                      ? 'Served from the 60-second per-symbol cache; the timestamp is the original fetch time'
+                      : 'Fetched from the provider for this view'
+                  }
+                >
+                  {data.outcome.liveQuote.fromCache ? 'cached' : 'fresh'}
+                </span>
                 <span className="font-mono tabular">{fmtMoney(data.outcome.liveQuote.currentPrice)}</span>
                 <span className="flex items-center gap-1 font-mono tabular">
                   <TrendIcon value={data.outcome.liveQuote.percentChange} />
                   {fmtPct(data.outcome.liveQuote.percentChange)}
                 </span>
-                <span className="text-xs text-fg-dim">as of {fmtDateTimeUtc(data.outcome.liveQuote.asOfUtc)}</span>
+                <span className="text-xs text-fg-dim">
+                  prev close {fmtMoney(data.outcome.liveQuote.previousClose)} · as of{' '}
+                  {fmtDateTimeUtc(data.outcome.liveQuote.asOfUtc)}
+                </span>
               </div>
             ) : (
               <p className="text-xs text-fg-dim">Live quote currently unavailable.</p>

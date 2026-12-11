@@ -181,9 +181,27 @@ export function EvidenceStream({
       )}
       {(filter === 'all' || filter === 'news') && newsRelevance && (
         <p className="text-xs text-fg-dim">
-          Relevance gate over {newsRelevance.considered} evaluated candidate(s): {newsRelevance.relevant}{' '}
-          relevant admitted · {newsRelevance.irrelevant} irrelevant · {newsRelevance.uncertain} uncertain
-          excluded. This list shows admitted evidence only — the same corpus as narrative threads.
+          {(() => {
+            const classified =
+              newsRelevance.relevant + newsRelevance.irrelevant + newsRelevance.uncertain;
+            if (classified < newsRelevance.considered) {
+              return (
+                <>
+                  Relevance gate unavailable for these rows ({classified} of{' '}
+                  {newsRelevance.considered} classified) — all {news.length} retrieved row(s) are
+                  shown unfiltered, not because they were judged relevant.
+                </>
+              );
+            }
+            return (
+              <>
+                Relevance gate over {newsRelevance.considered} evaluated candidate(s):{' '}
+                {newsRelevance.relevant} relevant admitted · {newsRelevance.irrelevant}{' '}
+                irrelevant + {newsRelevance.uncertain} uncertain excluded. This list shows admitted
+                evidence only — the same corpus as narrative threads.
+              </>
+            );
+          })()}
         </p>
       )}
 
