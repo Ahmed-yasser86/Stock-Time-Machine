@@ -1,5 +1,33 @@
 namespace StockTimeMachine.RealBenchmark.Tests;
 
+public class ArtifactLocationTests
+{
+    [Fact]
+    public void Explicit_flag_wins_over_environment()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "stm-root");
+        var shared = Path.Combine(Path.GetTempPath(), "stm-shared");
+        var environment = Path.Combine(Path.GetTempPath(), "stm-env");
+        Assert.Equal(Path.GetFullPath(shared), Program.ResolveArtifacts(root, shared, environment));
+    }
+
+    [Fact]
+    public void Environment_variable_is_used_when_no_flag()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "stm-root");
+        var shared = Path.Combine(Path.GetTempPath(), "stm-shared");
+        Assert.Equal(Path.GetFullPath(shared), Program.ResolveArtifacts(root, null, shared));
+    }
+
+    [Fact]
+    public void Default_stays_repository_local()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "stm-root");
+        Assert.Equal(Path.GetFullPath(Path.Combine(root, "artifacts", "benchmark")),
+            Program.ResolveArtifacts(root, null, null));
+    }
+}
+
 public class WeightingBootstrapTests
 {
     [Fact]

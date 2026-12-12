@@ -23,7 +23,10 @@ public static class Program
         var root = flags.TryGetValue("root", out var explicitRoot)
             ? Path.GetFullPath(explicitRoot)
             : FindRepoRoot(Directory.GetCurrentDirectory());
-        var artifacts = Path.GetFullPath(Path.Combine(root, Flag(flags, "artifacts", "artifacts/benchmark")));
+        var artifacts = ResolveArtifacts(
+            root,
+            flags.TryGetValue("artifacts", out var explicitArtifacts) ? explicitArtifacts : null,
+            Environment.GetEnvironmentVariable("STM_BENCHMARK_ARTIFACTS"));
         var options = new BenchmarkOptions(
             artifacts,
             IntFlag(flags, "bootstrap", 500),
@@ -62,7 +65,7 @@ public static class Program
     private static void PrintUsage() => Console.WriteLine(
         "usage: dotnet run --project backend/StockTimeMachine.RealBenchmark -- <prepare|rebuild|metadata|embed|evaluate|all> [flags]\n" +
         "  --root=DIR        repository root (default: discovered from the working directory)\n" +
-        "  --artifacts=DIR   output directory (default artifacts/benchmark)\n" +
+        "  --artifacts=DIR   output directory (default artifacts/benchmark, or $STM_BENCHMARK_ARTIFACTS)\n" +
         "  --edt-max=N       EDT articles to sample (default 500)\n" +
         "  --cap=N           max pairs per (dataset, category, split) cell (default 30)\n" +
         "  --bootstrap=N     bootstrap resamples (default 500)\n" +
@@ -418,6 +421,17 @@ public static class Program
     }
 
     private static string F(double value) => double.IsNaN(value) ? "n/a" : value.ToString("F3", CultureInfo.InvariantCulture);
+
+    // The embedding cache is expensive; it must survive a deleted worktree.
+    // An explicit --artifacts wins, then the shared-location environment
+    // variable, then the repository-local default.
+    internal static string ResolveArtifacts(string root, string? explicitPath, string? environment)
+    {
+        var configured = !string.IsNullOrWhiteSpace(explicitPath)
+            ? explicitPath
+            : !string.IsNullOrWhiteSpace(environment) ? environment : "artifacts/benchmark";
+        return Path.GetFullPath(Path.Combine(root, configured));
+    }
 
     private static string ApiKey(string root)
     {
