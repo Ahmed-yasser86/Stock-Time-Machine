@@ -9,7 +9,10 @@ public sealed record EmbeddingRunStats(
     double EstimatedTokens,
     double EstimatedUsd,
     int Articles,
-    string GeneratedAtUtc);
+    string GeneratedAtUtc,
+    int Dimensions = 0,
+    int BatchSize = 0,
+    string Note = "");
 
 public sealed record MechanismMetric(
     string Mechanism,
@@ -120,6 +123,8 @@ public sealed record BenchmarkReport(
     long EmbeddingCacheHits,
     double EstimatedTokens,
     double EstimatedUsd,
+    int EmbeddingDimensions,
+    int EmbeddingBatchSize,
     int Articles,
     int Units,
     int Pairs,

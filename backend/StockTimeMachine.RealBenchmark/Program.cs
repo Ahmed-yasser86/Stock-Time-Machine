@@ -38,6 +38,9 @@ public static class Program
             case "rebuild":
                 Rebuild(artifacts, IntFlag(flags, "cap", 30));
                 return 0;
+            case "metadata":
+                Metadata(artifacts);
+                return 0;
             case "embed":
                 await Embed(root, artifacts, flags);
                 return 0;
@@ -57,7 +60,7 @@ public static class Program
     }
 
     private static void PrintUsage() => Console.WriteLine(
-        "usage: dotnet run --project backend/StockTimeMachine.RealBenchmark -- <prepare|embed|evaluate|all> [flags]\n" +
+        "usage: dotnet run --project backend/StockTimeMachine.RealBenchmark -- <prepare|rebuild|metadata|embed|evaluate|all> [flags]\n" +
         "  --root=DIR        repository root (default: discovered from the working directory)\n" +
         "  --artifacts=DIR   output directory (default artifacts/benchmark)\n" +
         "  --edt-max=N       EDT articles to sample (default 500)\n" +
@@ -155,6 +158,11 @@ public static class Program
         if (manifest is not null)
             Persistence.WriteJson(manifestPath, manifest with
             {
+                // Keep each dataset's unit count in step with the total; a
+                // Rebuild used to update only the top-level fields.
+                Datasets = manifest.Datasets
+                    .Select(d => d with { Units = units.Count(u => u.Dataset == d.Name) })
+                    .ToList(),
                 Units = units.Count,
                 Pairs = pairs.Count,
                 PairsByCategory = pairs.GroupBy(p => p.Category.ToString()).ToDictionary(g => g.Key, g => g.Count()),
@@ -163,6 +171,38 @@ public static class Program
         Console.WriteLine($"units: {units.Count}  pairs: {pairs.Count}");
         foreach (var group in pairs.GroupBy(p => p.Category).OrderBy(g => g.Key))
             Console.WriteLine($"  {group.Key,-22} {group.Count()}");
+    }
+
+    // Records the factual embedding metadata that is recoverable from the
+    // artifacts (model, dimensions, batch, date, article and chunk counts)
+    // instead of citing numbers that only existed in a console log.
+    private static void Metadata(string artifacts)
+    {
+        var articles = Persistence.ReadJsonl<BenchArticle>(Path.Combine(artifacts, "articles.jsonl"));
+        var store = new ArticleEmbeddingStore(Path.Combine(artifacts, "embeddings.tsv"));
+        var embedded = articles.Where(a => store.Contains(a.Id)).ToList();
+        var dimensions = embedded.Count == 0 ? 0 : store[embedded[0].Id].Length;
+        long chunks = embedded.Sum(a => (long)Math.Ceiling(a.Text.Length / 1000.0));
+        var tokens = embedded.Sum(a => a.Text.Length / 4.0);
+        var model = "gemini-embedding-2-preview";
+        var cachePath = Path.Combine(artifacts, "embedding-cache.jsonl");
+        if (File.Exists(cachePath))
+        {
+            foreach (var line in File.ReadLines(cachePath).Take(1))
+            {
+                using var document = JsonDocument.Parse(line);
+                model = document.RootElement.GetProperty("m").GetString() ?? model;
+            }
+        }
+        var stats = new EmbeddingRunStats(
+            model,
+            "gemini-embedding-2-preview routes to gemini-embedding-2 from 2026-11-06 (same embedding space)",
+            chunks, 0, 0, tokens, tokens / 1_000_000 * 0.20, store.Count,
+            File.GetLastWriteTimeUtc(Path.Combine(artifacts, "embeddings.tsv")).ToString("o"),
+            dimensions, 1,
+            "Recorded from artifacts after the fact. Requests and cache hits were not persisted before this fix and are 0 = not recorded. Chunks are 1000-character chunks of the embedded article text, tokens are chars/4, cost is the published $0.20/M estimate. Batch 1 because the completed requests used embedContent; the batch path was never exercised before quota exhaustion.");
+        Persistence.WriteJson(Path.Combine(artifacts, "embedding-run.json"), stats);
+        Console.WriteLine($"recorded {store.Count} articles, {dimensions} dimensions, {chunks} chunks, ~{tokens:F0} tokens, model {model}");
     }
 
     private static async Task Embed(string root, string artifacts, IReadOnlyDictionary<string, string> flags)
@@ -203,10 +243,12 @@ public static class Program
                 Console.WriteLine($"  embedded {done}/{total} ({embedder.Requests} requests, {embedder.CacheHits} cache hits, ~{embedder.EstimatedTokens:F0} tokens)");
         }
 
+        var dimensions = store.Count == 0 ? 0 : store.All.Values.First().Length;
         var stats = new EmbeddingRunStats(
             model, "gemini-embedding-2-preview routes to gemini-embedding-2 from 2026-11-06 (same embedding space)",
             embedder.Chunks, embedder.Requests, embedder.CacheHits,
-            embedder.EstimatedTokens, embedder.EstimatedUsd, store.Count, DateTime.UtcNow.ToString("o"));
+            embedder.EstimatedTokens, embedder.EstimatedUsd, store.Count, DateTime.UtcNow.ToString("o"),
+            dimensions, IntFlag(flags, "batch-size", 16), "counters and cost from this process only");
         Persistence.WriteJson(Path.Combine(artifacts, "embedding-run.json"), stats);
         store.ExportCorpus(
             Path.Combine(artifacts, "embeddings.txt"),

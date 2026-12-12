@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -101,5 +102,14 @@ public static class UnitBuilder
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value));
         return Convert.ToHexString(bytes[..4]).ToLowerInvariant();
+    }
+
+    // Reproducible process-independent seed. string.GetHashCode is randomized
+    // per process in .NET, which made bootstrap CIs and stress deltas differ
+    // between runs; SHA-256 does not.
+    public static ulong Seed64(string value)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value));
+        return BinaryPrimitives.ReadUInt64LittleEndian(bytes);
     }
 }

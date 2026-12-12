@@ -59,11 +59,13 @@ public static class BenchmarkRunner
                     validation.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList(),
                     validation.Select(p => p.Positive).ToList());
                 metrics.Add(MetricFor(mechanism.Name, dataset, "company", "test", "articles",
-                    scores, labels, grades, threshold, options));
+                    scores, labels, grades, threshold, options,
+                    test.Select(p => p.CompanyA).ToList(), test.Select(p => p.CompanyB).ToList()));
                 metrics.Add(MetricFor(mechanism.Name, dataset, "company", "all", "articles",
                     subset.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList(),
                     subset.Select(p => p.Positive).ToList(),
-                    subset.Select(p => p.Grade).ToList(), threshold, options));
+                    subset.Select(p => p.Grade).ToList(), threshold, options,
+                    subset.Select(p => p.CompanyA).ToList(), subset.Select(p => p.CompanyB).ToList()));
             }
             power.AddRange(PowerAnalysisCompany(dataset, "company-test", subset.Where(p => p.Split == "test").ToList(), mechanisms, options));
             power.AddRange(PowerAnalysisCompany(dataset, "company-all", subset, mechanisms, options));
@@ -99,6 +101,8 @@ public static class BenchmarkRunner
             embedding.CacheHits,
             embedding.EstimatedTokens,
             embedding.EstimatedUsd,
+            embedding.Dimensions,
+            embedding.BatchSize,
             articles.Count,
             units.Count,
             pairs.Count,
@@ -230,22 +234,33 @@ public static class BenchmarkRunner
     private static MechanismMetric MetricFor(
         string mechanism, string dataset, string level, string split, string weighting,
         IReadOnlyList<double> scores, IReadOnlyList<bool> labels, IReadOnlyList<double> grades,
-        double threshold, BenchmarkOptions options)
+        double threshold, BenchmarkOptions options,
+        IReadOnlyList<string>? clusterA = null, IReadOnlyList<string>? clusterB = null)
     {
         bool bothClasses = labels.Any(l => l) && labels.Any(l => !l);
         double auc = bothClasses ? EvaluationMetrics.RocAuc(scores, labels) : double.NaN;
         double low = double.NaN, high = double.NaN;
         if (bothClasses)
         {
-            var indices = Enumerable.Range(0, scores.Count).ToList();
-            var (l, h) = EvaluationMetrics.BootstrapCi(
-                indices,
-                sample => EvaluationMetrics.RocAuc(
-                    sample.Select(i => scores[i]).ToList(), sample.Select(i => labels[i]).ToList()),
-                options.BootstrapResamples, 0.95,
-                options.Seed + (ulong)(uint)dataset.GetHashCode(StringComparison.Ordinal) + (ulong)(uint)level.GetHashCode(StringComparison.Ordinal));
-            low = l;
-            high = h;
+            if (clusterA is not null && clusterB is not null)
+            {
+                (low, high) = ClusterBootstrapCi(
+                    clusterA, clusterB, scores, labels,
+                    options.BootstrapResamples, 0.95,
+                    options.Seed + UnitBuilder.Seed64(dataset + "|" + level + "|" + split));
+            }
+            else
+            {
+                var indices = Enumerable.Range(0, scores.Count).ToList();
+                var (l, h) = EvaluationMetrics.BootstrapCi(
+                    indices,
+                    sample => EvaluationMetrics.RocAuc(
+                        sample.Select(i => scores[i]).ToList(), sample.Select(i => labels[i]).ToList()),
+                    options.BootstrapResamples, 0.95,
+                    options.Seed + UnitBuilder.Seed64(dataset + "|" + level));
+                low = l;
+                high = h;
+            }
         }
         var (precision, recall, f1) = Prf(scores, labels, threshold);
         return new MechanismMetric(
@@ -254,6 +269,47 @@ public static class BenchmarkRunner
             labels.Any(l => l) ? EvaluationMetrics.AveragePrecision(scores, labels) : double.NaN,
             grades.Distinct().Count() > 1 ? EvaluationMetrics.Spearman(scores, grades) : double.NaN,
             threshold, precision, recall, f1);
+    }
+
+    // Cluster bootstrap over companies: companies are resampled with
+    // replacement and a pair is included when both of its companies are
+    // present. Pairs sharing a company are not independent, so resampling
+    // pairs would understate the uncertainty of company-level estimates.
+    public static (double Low, double High) ClusterBootstrapCi(
+        IReadOnlyList<string> clusterA, IReadOnlyList<string> clusterB,
+        IReadOnlyList<double> scores, IReadOnlyList<bool> labels,
+        int resamples, double confidence, ulong seed)
+    {
+        if (clusterA.Count != scores.Count || clusterB.Count != scores.Count) throw new ArgumentException("cluster ids differ in length");
+        var clusters = clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        if (clusters.Count < 3) return (double.NaN, double.NaN);
+        var random = new Random64(seed);
+        var values = new List<double>(resamples);
+        var sample = new string[clusters.Count];
+        for (int r = 0; r < resamples; r++)
+        {
+            for (int i = 0; i < sample.Length; i++) sample[i] = clusters[random.NextInt(clusters.Count)];
+            var present = sample.ToHashSet(StringComparer.Ordinal);
+            var selected = Enumerable.Range(0, scores.Count)
+                .Where(i => present.Contains(clusterA[i]) && present.Contains(clusterB[i]))
+                .ToList();
+            var sampledLabels = selected.Select(i => labels[i]).ToList();
+            if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) continue;
+            values.Add(EvaluationMetrics.RocAuc(selected.Select(i => scores[i]).ToList(), sampledLabels));
+        }
+        if (values.Count < Math.Max(20, resamples / 4)) return (double.NaN, double.NaN);
+        var alpha = (1 - confidence) / 2;
+        return (Quantile(values, alpha), Quantile(values, 1 - alpha));
+    }
+
+    private static double Quantile(IReadOnlyList<double> values, double q)
+    {
+        var sorted = values.OrderBy(x => x).ToArray();
+        if (sorted.Length == 0) return double.NaN;
+        var position = q * (sorted.Length - 1);
+        var lower = (int)Math.Floor(position);
+        var upper = (int)Math.Ceiling(position);
+        return lower == upper ? sorted[lower] : sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
     }
 
     public static double Score(ISimilarityMechanism mechanism, NarrativeSet a, NarrativeSet b, WeightScheme scheme) =>
@@ -322,7 +378,7 @@ public static class BenchmarkRunner
         {
             var aucA = EvaluationMetrics.RocAuc(scores[a], labels);
             var aucB = EvaluationMetrics.RocAuc(scores[b], labels);
-            var random = new Random64(options.Seed + 700_000 + (ulong)(uint)(dataset + level + split + a + b).GetHashCode(StringComparison.Ordinal));
+            var random = new Random64(options.Seed + 700_000 + UnitBuilder.Seed64(dataset + "|" + level + "|" + split + "|" + a + "|" + b));
             var diffs = new double[options.BootstrapResamples];
             var sample = new int[relevant.Count];
             for (int r = 0; r < diffs.Length; r++)
@@ -359,18 +415,23 @@ public static class BenchmarkRunner
         {
             var aucA = EvaluationMetrics.RocAuc(scores[a], labels);
             var aucB = EvaluationMetrics.RocAuc(scores[b], labels);
-            var random = new Random64(options.Seed + 800_000 + (ulong)(uint)(dataset + label + a + b).GetHashCode(StringComparison.Ordinal));
-            var diffs = new double[options.BootstrapResamples];
-            var sample = new int[subset.Count];
-            for (int r = 0; r < diffs.Length; r++)
+            var random = new Random64(options.Seed + 800_000 + UnitBuilder.Seed64(dataset + "|" + label + "|" + a + "|" + b));
+            var companies = subset.SelectMany(p => new[] { p.CompanyA, p.CompanyB })
+                .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+            var usable = new List<double>();
+            var sample = new string[companies.Count];
+            for (int r = 0; r < options.BootstrapResamples; r++)
             {
-                for (int i = 0; i < sample.Length; i++) sample[i] = random.NextInt(subset.Count);
-                var sampledLabels = sample.Select(i => labels[i]).ToList();
-                if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) { diffs[r] = double.NaN; continue; }
-                diffs[r] = EvaluationMetrics.RocAuc(sample.Select(i => scores[a][i]).ToList(), sampledLabels)
-                    - EvaluationMetrics.RocAuc(sample.Select(i => scores[b][i]).ToList(), sampledLabels);
+                for (int i = 0; i < sample.Length; i++) sample[i] = companies[random.NextInt(companies.Count)];
+                var present = sample.ToHashSet(StringComparer.Ordinal);
+                var selected = Enumerable.Range(0, subset.Count)
+                    .Where(i => present.Contains(subset[i].CompanyA) && present.Contains(subset[i].CompanyB))
+                    .ToList();
+                var sampledLabels = selected.Select(i => labels[i]).ToList();
+                if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) continue;
+                usable.Add(EvaluationMetrics.RocAuc(selected.Select(i => scores[a][i]).ToList(), sampledLabels)
+                    - EvaluationMetrics.RocAuc(selected.Select(i => scores[b][i]).ToList(), sampledLabels));
             }
-            var usable = diffs.Where(d => !double.IsNaN(d)).ToList();
             var mean = usable.Count == 0 ? 0 : usable.Average();
             var se = usable.Count < 2 || usable.All(d => d == 0)
                 ? double.NaN
@@ -527,7 +588,7 @@ public static class BenchmarkRunner
                 .ToList();
             foreach (var mechanism in mechanisms)
             {
-                var rng = new Random64(seed + (ulong)(uint)(dataset + mechanism.Name).GetHashCode(StringComparison.Ordinal));
+                var rng = new Random64(seed + UnitBuilder.Seed64(dataset + "|" + mechanism.Name));
                 var baseline = new List<double>();
                 var perturbed = new List<double>();
                 foreach (var pair in test)
