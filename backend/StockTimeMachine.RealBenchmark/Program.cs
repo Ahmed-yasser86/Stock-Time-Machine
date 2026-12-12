@@ -351,6 +351,25 @@ public static class Program
         foreach (var row in report.Weighting)
             Console.WriteLine($"  {row.Dataset,-9} rho {F(row.SpearmanArticlesVsSqrt)}  AUC articles {F(row.AucArticles)} sqrt {F(row.AucSqrt)} delta {F(row.DeltaAuc)}");
         Console.WriteLine();
+        Console.WriteLine("WEIGHTING EVIDENCE (company-level BBM; cluster bootstrap)");
+        foreach (var row in (report.WeightingComparison ?? Array.Empty<WeightingComparisonRow>())
+                     .OrderBy(r => r.Dataset).ThenBy(r => r.Scope))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Scope,-19} n {row.Pairs,4} pos {row.Positives,3} cls {row.Clusters,3}  " +
+                $"AUC articles {F(row.AucArticles)} [{F(row.AucArticlesLow)}, {F(row.AucArticlesHigh)}]  sqrt {F(row.AucSqrt)} [{F(row.AucSqrtLow)}, {F(row.AucSqrtHigh)}]  equal {F(row.AucEqual)} [{F(row.AucEqualLow)}, {F(row.AucEqualHigh)}]  " +
+                $"dSqrt {F(row.DeltaSqrt)} [{F(row.DeltaSqrtLow)}, {F(row.DeltaSqrtHigh)}]{(row.SqrtSignificant ? "*" : " ")}  dEqual {F(row.DeltaEqual)} [{F(row.DeltaEqualLow)}, {F(row.DeltaEqualHigh)}]{(row.EqualSignificant ? "*" : " ")}  rho {F(row.SpearmanArticlesVsSqrt)}/{F(row.SpearmanArticlesVsEqual)}");
+        Console.WriteLine();
+        Console.WriteLine("DUPLICATE INJECTION (BBM; inflation = after - before)");
+        foreach (var row in (report.DuplicateInjection ?? Array.Empty<DuplicateInjectionRow>())
+                     .OrderBy(r => r.Dataset).ThenBy(r => r.Experiment).ThenBy(r => r.Scheme))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Experiment,-19} {row.Scheme,-14} n {row.Pairs,4} pos {row.Positives,3}  " +
+                $"inflate pos {F(row.MeanInflationPositive)} neg {F(row.MeanInflationNegative)} |d| {F(row.MeanAbsInflation)}  rho {F(row.SpearmanWithBaseline)}  AUC {F(row.AucBaseline)} -> {F(row.AucWithInjected)}");
+        Console.WriteLine();
+        Console.WriteLine("BBM ABLATIONS (company pairs; paired cluster bootstrap vs production BBM)");
+        foreach (var row in (report.BbmAblations ?? Array.Empty<BbmAblationRow>())
+                     .OrderBy(r => r.Dataset).ThenByDescending(r => r.Auc))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Variant,-24} n {row.Pairs,4} pos {row.Positives,3} cls {row.Clusters,3}  " +
+                $"AUC {F(row.Auc)} [{F(row.AucLow)}, {F(row.AucHigh)}]  d {F(row.DeltaVsBaseline)} [{F(row.DeltaLow)}, {F(row.DeltaHigh)}]{(row.Significant ? "*" : " ")}  rho {F(row.SpearmanVsBaseline)}");
+        Console.WriteLine();
         Console.WriteLine("PAIRED CONTRASTS (company-cluster bootstrap; * = 95% interval excludes 0)");
         foreach (var row in report.Power
                      .Where(r => r.Level.StartsWith("company", StringComparison.Ordinal))

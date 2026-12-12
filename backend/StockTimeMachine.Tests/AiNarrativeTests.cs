@@ -626,9 +626,9 @@ public class AiNarrativeTests
         Assert.InRange(pair.PValue, 0.0, 1.0);
         Assert.Equal(pair.PValue, pair.AdjustedPValue, 10);
         Assert.Equal(pair.AdjustedPValue <= 0.05, pair.Significant);
-        // Discovery score (max distinct-id pair), thread-level mean, and
-        // per-thread cohesion are separate dimensions, not one blended score.
-        Assert.Equal(0.991, pair.Similarity, 3);
+        // Discovery max is candidate retrieval only and not exposed; the
+        // thread-level mean and per-thread cohesion are separate dimensions,
+        // not one blended score.
         Assert.Equal(0.896, pair.MeanSimilarity, 3);
         // BBM: harmonic mean of the directed best-match averages (0.971 and
         // 0.966), i.e. 0.968. Both threads are fully covered at the 0.5 bar.
@@ -694,9 +694,10 @@ public class AiNarrativeTests
         Assert.True(first.AMembers.Count > 1 && first.BMembers.Count > 1);
         var last = result.Pairs[^1];
         Assert.Equal(1, Math.Min(last.AMembers.Count, last.BMembers.Count));
-        // The singleton's max-pair score is higher than the multi pair's mean:
-        // the order proves the singleton is not ranked by max-pair cosine.
-        Assert.True(last.Similarity > first.MeanSimilarity);
+        // The singleton's best match is higher than the multi pair's, yet the
+        // depth partition keeps it last: a singleton has no cross-thread mean
+        // distinct from its one pair, so it stays provisional.
+        Assert.True(last.BestMatch > first.BestMatch);
     }
 
     [Fact]
@@ -730,7 +731,9 @@ public class AiNarrativeTests
         var pair = Assert.Single(result.Pairs);
         Assert.Equal("Zebra alpha yakking quantum vectors", pair.ATitle);
         Assert.Equal("Brief note on semiconductors broadly defined here", pair.BTitle);
-        Assert.True(pair.MeanSimilarity < pair.Similarity);
+        // The representative pair is cold (0.6); the mean is pulled up by the
+        // hot non-representative pair, so matching is over members, not titles.
+        Assert.True(pair.MeanSimilarity > 0.8);
     }
 
     [Fact]

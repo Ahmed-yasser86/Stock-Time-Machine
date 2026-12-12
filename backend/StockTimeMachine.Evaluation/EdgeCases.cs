@@ -10,7 +10,7 @@ public static class EdgeCaseStudy
 
     public static (IReadOnlyList<EdgeRow> Edges, IReadOnlyList<RankRow> Ranks) Run()
     {
-        var mechanisms = MechanismCatalog.All.Append(MechanismCatalog.MaxPair).ToList();
+        var mechanisms = MechanismCatalog.All.ToList();
         var edges = new List<EdgeRow>();
         var ranks = new List<RankRow>();
         foreach (var mechanism in mechanisms)

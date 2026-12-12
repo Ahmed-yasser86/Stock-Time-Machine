@@ -29,7 +29,7 @@ function SideSummary({ label, peak }: { label: 'A' | 'B'; peak: HypePeak }) {
       <p className="mt-2 text-xs text-fg-dim">
         Vector-derived resemblance: {resemblance.length} hit(s)
         {resemblance.length > 0
-          ? ` (${resemblance.map((r) => r.similarity.toFixed(3)).join(', ')} cosine similarity, 0–1)`
+          ? ` (${resemblance.map((r) => (r.bestMatch ?? r.similarity).toFixed(3)).join(', ')} cosine, 0–1)`
           : ''}
         .
       </p>

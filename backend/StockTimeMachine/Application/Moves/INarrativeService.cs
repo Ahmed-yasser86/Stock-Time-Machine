@@ -81,8 +81,10 @@ public interface INarrativeService
 // The unit of comparison is the complete thread on each side — never a
 // single representative article. Dimensions stay separate (no composite
 // "shared narrative score"): cohesion says how tight each thread is,
-// MeanSimilarity says how close the threads are on average, Similarity
-// (max distinct-id pair) is the discovery score used for ranking.
+// MeanSimilarity says how close the threads are on average, and BestMatch
+// (bidirectional best match) is the narrative-similarity mechanism used for
+// ranking. The max article-pair cosine is candidate retrieval only and is
+// deliberately not exposed as a similarity.
 public class CrossThreadPair
 {
     public string ASymbol { get; set; } = "";
@@ -90,8 +92,6 @@ public class CrossThreadPair
     public string ATitle { get; set; } = "";
     public string BSymbol { get; set; } = "";
     public string BTitle { get; set; } = "";
-    // Max pairwise cosine over distinct-id cross pairs (discovery score).
-    public double Similarity { get; set; }
     // Mean pairwise cosine over ALL cross pairs (thread-level closeness).
     public double MeanSimilarity { get; set; }
     // Bidirectional best match over the two threads' member sets: harmonic

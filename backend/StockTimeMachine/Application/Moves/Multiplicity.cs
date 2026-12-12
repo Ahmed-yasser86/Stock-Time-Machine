@@ -6,7 +6,7 @@ namespace StockTimeMachine;
 //      a value that accounts for every pair tested in the same comparison.
 //      FDR controls the expected SHARE of false discoveries in a set of
 //      reported pairs, never the chance that one particular pair is wrong.
-//   2. A fitted null tail for the max pairwise cosine of a thread pair. The
+//   2. A fitted null tail for the largest pairwise cosine of a thread pair. The
 //      raw cosine distribution is not isotropic (shared vocabulary and topic
 //      structure lift the whole bulk), so the tail is fitted to the observed
 //      cross-pair cosines with a median/MAD normal fit rather than a

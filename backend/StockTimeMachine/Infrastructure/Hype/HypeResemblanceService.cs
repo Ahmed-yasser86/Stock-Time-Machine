@@ -7,7 +7,8 @@ public class HypeResemblanceService : IHypeResemblanceService
 {
     // Same discovery gate as compare/threads: below this max article-pair
     // cosine, pairs are vocabulary coincidence, not resemblance worth showing.
-    // The full-set join is ranked by BestMatch, not by this value.
+    // This is candidate retrieval only; the full-set join is ranked by
+    // BestMatch (BBM), never by this value.
     private const double SimilarityThreshold = 0.70;
     // MaxResults ranks the displayed matches (top-5 by score, disclosed in
     // the UI as the top matches) — the join itself always scans the complete
@@ -112,7 +113,7 @@ public class HypeResemblanceService : IHypeResemblanceService
             ? await MatchStructuralAsync(current, matches, ct)
             : new List<HypeCaseResemblance>();
         var hybridHits = await MatchPatternsAsync(current, currentVectors, matches, ct);
-        var narrativeHits = await JoinViaVectorStoreAsync(current, currentVectors, ct)
+        var narrativeHits = await JoinViaVectorStoreAsync(current, currentVectors, model, library, ct)
             ?? await JoinInMemoryAsync(current, currentVectors, model, library, ct);
         var byId = new Dictionary<string, HypeCaseResemblance>(StringComparer.Ordinal);
         // Both queries agree → strong, ranked first.
@@ -124,8 +125,8 @@ public class HypeResemblanceService : IHypeResemblanceService
                 {
                     Similarity = ReportSimilarity(Math.Max(hit.Similarity, hybrid.Similarity)),
                     // Strong is a single-vector agreement between the two
-                    // queries, not a set-to-set match: keep the pair score.
-                    BestMatch = ReportSimilarity(Math.Max(hit.Similarity, hybrid.Similarity)),
+                    // queries, not a set-to-set match: no best match is claimed.
+                    BestMatch = null,
                     Kind = HypeResemblanceKinds.Strong,
                 };
         }
@@ -208,9 +209,9 @@ public class HypeResemblanceService : IHypeResemblanceService
                         Symbol = hit.Symbol,
                         PeakDate = hit.PeakDate,
                         Similarity = ReportSimilarity(sim),
-                        // One vector per side on this path: the best
-                        // available set score is the pair cosine itself.
-                        BestMatch = ReportSimilarity(sim),
+                        // One vector per side on this path: no set-to-set
+                        // score exists, so no best match is reported.
+                        BestMatch = null,
                         Kind = HypeResemblanceKinds.Pattern,
                     });
             }
@@ -300,9 +301,9 @@ public class HypeResemblanceService : IHypeResemblanceService
                         Symbol = hit.Symbol,
                         PeakDate = hit.PeakDate,
                         Similarity = ReportSimilarity(sim),
-                        // One vector per side on this path: the best
-                        // available set score is the pair cosine itself.
-                        BestMatch = ReportSimilarity(sim),
+                        // One vector per side on this path: no set-to-set
+                        // score exists, so no best match is reported.
+                        BestMatch = null,
                         Kind = HypeResemblanceKinds.Pattern,
                     });
             }
@@ -350,9 +351,10 @@ public class HypeResemblanceService : IHypeResemblanceService
                         continue;
                     best = Math.Max(best, EmbeddingClustering.Cosine(a, b));
                 }
-            // Max-pair stays the discovery gate (the ANN path applies the same
-            // one); BBM ranks the full-set join so one hot article cannot
-            // outrank a case whose narratives are actually covered.
+            // The max article-pair cosine stays the candidate-retrieval gate
+            // (the ANN path applies the same one); BBM ranks the full-set join
+            // so one hot article cannot outrank a case whose narratives are
+            // actually covered.
             if (best < SimilarityThreshold)
                 continue;
             var match = NarrativeBestMatch.Compare(
@@ -402,17 +404,20 @@ public class HypeResemblanceService : IHypeResemblanceService
     }
 
     // Null = vector store unavailable/failed: caller runs the in-memory join.
+    // The ANN query is candidate retrieval only: retrieved cases are re-scored
+    // with bidirectional best match over their complete cached article sets, so
+    // the single-vector cosine is never reported as a best match.
     private async Task<IReadOnlyList<HypeCaseResemblance>?> JoinViaVectorStoreAsync(
         HypeCaseDetail current,
         List<(string Id, IReadOnlyList<float> Vector)> currentVectors,
+        string model,
+        IReadOnlyList<HypeCase> library,
         CancellationToken ct)
     {
         try
         {
             if (!await _vectors.IsAvailableAsync(ct))
                 return null;
-            var currentIds = new HashSet<string>(
-                currentVectors.Select(v => v.Id), StringComparer.Ordinal);
             var bestByCase = new Dictionary<string, (HypeCaseResemblance Hit, double Best)>(StringComparer.Ordinal);
             foreach (var (aId, a) in currentVectors)
             {
@@ -432,17 +437,35 @@ public class HypeResemblanceService : IHypeResemblanceService
                                 Symbol = hit.Symbol,
                                 PeakDate = hit.PeakDate,
                                 Similarity = ReportSimilarity(sim),
-                                // One vector per side: the ANN path has no
-                                // set to match bidirectionally, so the best
-                                // available score is the pair cosine itself.
-                                BestMatch = ReportSimilarity(sim),
+                                BestMatch = null,
                             }, sim);
                     }
                 }
             }
-            return bestByCase.Values
-                .Select(v => v.Hit)
-                .OrderByDescending(h => h.Similarity)
+            var libraryById = library
+                .GroupBy(r => r.Id, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            var results = new List<HypeCaseResemblance>();
+            foreach (var candidate in bestByCase.Values.OrderByDescending(v => v.Best).Take(MaxResults * 2))
+            {
+                var hit = candidate.Hit;
+                if (libraryById.TryGetValue(hit.CaseId, out var row)
+                    && HypeCaseLibrary.TryReadDetail(row) is { } detail)
+                {
+                    var ids = detail.PrePeakThreads.SelectMany(t => t.ArticleIds).Distinct(StringComparer.Ordinal).ToList();
+                    var vectors = await LoadCachedAsync(ids, model, ct);
+                    if (vectors.Count > 0)
+                    {
+                        var match = NarrativeBestMatch.Compare(Units(currentVectors), Units(vectors));
+                        hit = hit with { BestMatch = ReportSimilarity(match.Overall) };
+                    }
+                }
+                results.Add(hit);
+            }
+            return results
+                .OrderByDescending(h => h.BestMatch.HasValue)
+                .ThenByDescending(h => h.BestMatch ?? 0)
+                .ThenByDescending(h => h.Similarity)
                 .Take(MaxResults)
                 .ToList();
         }

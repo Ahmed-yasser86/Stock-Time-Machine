@@ -1234,7 +1234,7 @@ public class HypeTests
     {
         // Current: one article. Library "one-hot" shares one near-perfect
         // article but carries four unrelated ones; "covered" matches at 0.75
-        // with its only article. Max-pair puts one-hot first even though one
+        // with its only article. The retrieval max puts one-hot first even though one
         // hot pair says little about the case; the best-match score must put
         // the covered case first.
         var repo = VectorRepo(new Dictionary<string, float[]>
@@ -1264,8 +1264,8 @@ public class HypeTests
             found.Select(f => f.CaseId).ToArray());
         // Covered case: the only pair matches at 0.75, so BBM is 0.75.
         // One-hot case: harmonic mean of 0.99 and 0.99/5 -> about 0.33.
-        Assert.Equal(0.75, found[0].BestMatch, 3);
-        Assert.InRange(found[1].BestMatch, 0.32, 0.34);
+        Assert.Equal(0.75, found[0].BestMatch!.Value, 3);
+        Assert.InRange(found[1].BestMatch!.Value, 0.32, 0.34);
         Assert.True(found[1].Similarity > found[0].Similarity);
     }
 
@@ -1532,6 +1532,54 @@ public class HypeTests
     }
 
     [Fact]
+    public async Task Resemblance_AnnCandidateRescoredByFullSetBestMatch()
+    {
+        // The ANN query can only compare single vectors. Its cosine is
+        // retrieval, never a best match: a candidate with a full cached set is
+        // re-scored with BBM, and a candidate without one reports no best match
+        // instead of copying the retrieval cosine.
+        var repo = VectorRepo(new Dictionary<string, float[]>
+        {
+            ["a1"] = new float[] { 1, 0 },
+            ["a2"] = new float[] { 0, 1 },
+            ["b1"] = new float[] { 0.8f, 0.6f },
+            ["b2"] = new float[] { 0.6f, 0.8f },
+            ["b3"] = new float[] { 0.1f, 0.995f },
+            ["c1"] = new float[] { 0.9f, 0.4359f },
+        });
+        var store = new Mock<IVectorStore>();
+        store.Setup(s => s.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        store.Setup(s => s.SearchAsync(It.IsAny<float[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<VectorHit>
+            {
+                new("b1", new float[] { 0.8f, 0.6f }, "MSFT:2026-05-01", "MSFT", new DateOnly(2026, 5, 1)),
+                new("c1", new float[] { 0.9f, 0.4359f }, "NVDA:2026-05-02", "NVDA", new DateOnly(2026, 5, 2)),
+            });
+        store.Setup(s => s.SearchCasesAsync(It.IsAny<float[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<VectorHit>());
+        store.Setup(s => s.SearchStructuralAsync(It.IsAny<float[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<VectorHit>());
+        var sut = ResemblanceSut(repo, new FuncGeminiStub(_ => Array.Empty<RelevanceVerdict>()), store.Object);
+        var current = ResemblanceDetail(("a1", "A one"), ("a2", "A two"));
+        var library = new List<HypeCase>
+        {
+            ResemblanceRow("MSFT:2026-05-01",
+                ResemblanceDetail(("b1", "B one"), ("b2", "B two"), ("b3", "B three")),
+                peak: new DateOnly(2026, 5, 1), symbol: "MSFT"),
+        };
+
+        var found = await sut.FindResemblingAsync(current, new[] { "a1", "a2" }, library);
+
+        var covered = found.Single(f => f.CaseId == "MSFT:2026-05-01");
+        Assert.NotNull(covered.BestMatch);
+        Assert.NotEqual(covered.Similarity, covered.BestMatch!.Value);
+        // B has one member (b3) that neither current article covers well, so
+        // the set-to-set score differs from the single retrieved pair.
+        var uncovered = found.Single(f => f.CaseId == "NVDA:2026-05-02");
+        Assert.Null(uncovered.BestMatch);
+    }
+
+    [Fact]
     public async Task Resemblance_DualQuery_LabelsStrongPatternNarrative()
     {
         // Hit vectors mirror the service's own queries (identical → cosine
@@ -1572,11 +1620,11 @@ public class HypeTests
         Assert.Equal("NVDA:2026-05-01", found[0].CaseId);
         Assert.Contains(found, f => f.CaseId == "NVDA:2026-05-02" && f.Kind == HypeResemblanceKinds.Pattern);
         Assert.Contains(found, f => f.CaseId == "MSFT:2026-05-01" && f.Kind == HypeResemblanceKinds.Narrative);
-        // Every kind must carry a best match: a hit with a non-zero
-        // similarity can never render "best match 0.000" beside it.
+        // Every kind must carry an honest score: a hit with a non-zero
+        // retrieval score can never render a fabricated "best match" beside it.
         Assert.All(found, f => Assert.True(
-            f.BestMatch > 0, $"{f.Kind} {f.CaseId}: similarity {f.Similarity}, best match {f.BestMatch}"));
-        // On the single-vector paths the best match is the pair cosine.
+            f.Similarity > 0, $"{f.Kind} {f.CaseId}: retrieval {f.Similarity}"));
+        // These paths compare single vectors, so no best match is claimed.
         foreach (var kind in new[]
                  {
                      HypeResemblanceKinds.Strong,
@@ -1585,7 +1633,7 @@ public class HypeTests
                  })
         {
             var hit = found.Single(f => f.Kind == kind);
-            Assert.Equal(hit.Similarity, hit.BestMatch, 3);
+            Assert.Null(hit.BestMatch);
         }
     }
 

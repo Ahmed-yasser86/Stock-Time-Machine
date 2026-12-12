@@ -1,10 +1,12 @@
 namespace StockTimeMachine;
 
 // "This peak resembles past peaks": article-vector comparison between the
-// triggering threads and each library case's thread vectors. Similarity stays
-// the max-pair cosine (the discovery value shared with the ANN path, which
-// cannot express a set-to-set match); BestMatch is the bidirectional best
-// match over the complete article sets, used to rank full-set joins.
+// triggering threads and each library case's thread vectors. Similarity is the
+// candidate retrieval (or pattern-vector) score; BestMatch is the
+// bidirectional best match over the complete article sets and is the only
+// narrative-similarity mechanism. The ANN path can only retrieve candidates
+// with a single query vector, so it never reports its retrieval score as a
+// best match.
 // Recall aid only — resemblance scores assist, never trigger (see
 // HypeSignals). Cache-only vectors on both sides: no fresh embedding spend,
 // no quota; cases without cached vectors are skipped explicitly.
@@ -20,13 +22,16 @@ public record HypeCaseResemblance
     // resemblance joins the whole registry by design). Empty when the
     // vector hit has no registry row (unknown provenance, never assumed).
     public string NewsSource { get; set; } = "";
-    // Max article-pair cosine: the discovery score, and the only score the
-    // single-vector ANN path can approximate.
+    // Retrieval score, not a similarity mechanism: the max article-pair
+    // cosine on the narrative path (the only score a single-vector ANN query
+    // can approximate) or the pattern-vector cosine on the structural/hybrid
+    // paths. Used to gate and order candidates.
     public double Similarity { get; set; }
-    // Bidirectional best match over the complete article sets (harmonic mean of
-    // the two directed best-match averages). Equals Similarity on the ANN path,
-    // where only one vector per side is compared.
-    public double BestMatch { get; set; }
+    // Bidirectional best match over the complete article sets (harmonic mean
+    // of the two directed best-match averages). Null when the path compares
+    // single vectors and no complete set is available: the retrieval cosine is
+    // never relabeled as a best match.
+    public double? BestMatch { get; set; }
     // Exact embedding model behind the compared vectors. Empty when
     // embeddings are disabled; vectors from different models are never mixed
     // (the cache key includes the model).

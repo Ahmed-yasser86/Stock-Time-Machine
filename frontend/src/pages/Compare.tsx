@@ -216,13 +216,12 @@ function PairCard({
     <li className="rounded-lg border border-border p-3 text-sm">
       <p className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" className="font-mono tabular">
-          {p.similarity.toFixed(3)}
+          {p.bestMatch !== undefined ? p.bestMatch.toFixed(3) : 'n/a'}
         </Badge>
-        <span className="text-xs text-fg-dim">max-pair cosine (0–1, discovery score) — verify, don&apos;t trust</span>
+        <span className="text-xs text-fg-dim">bidirectional best match (BBM, 0–1) — verify, don&apos;t trust</span>
       </p>
       <p className="mt-1 text-xs text-fg-dim">
         thread cohesion {fmtCoh(p.cohesionA)} · {fmtCoh(p.cohesionB)} · cross-thread mean {p.meanSimilarity.toFixed(3)}
-        {p.bestMatch !== undefined && ` · best match ${p.bestMatch.toFixed(3)}`}
         {p.sharedTerms.length > 0 ? ` · shared terms: ${p.sharedTerms.join(', ')}` : ' · no shared label terms'}
       </p>
       <p className="mt-1 text-xs text-fg-dim">

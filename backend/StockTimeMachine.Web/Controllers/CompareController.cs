@@ -75,7 +75,7 @@ public class CompareController : ControllerBase
             AsOfDate: parsedDate,
             NewsSource: selectedNewsSource,
             Pairs: result.Pairs.Select(p => new CrossThreadPairDto(
-                p.ASymbol, p.ATitle, p.BSymbol, p.BTitle, p.Similarity,
+                p.ASymbol, p.ATitle, p.BSymbol, p.BTitle,
                 p.MeanSimilarity, p.BestMatch, p.BestMatchShared, p.BestMatchSpecific,
                 p.CohesionA, p.CohesionB,
                 p.SharedTerms,

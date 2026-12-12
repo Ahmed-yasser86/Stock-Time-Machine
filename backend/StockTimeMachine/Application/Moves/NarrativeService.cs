@@ -532,7 +532,7 @@ public class NarrativeService : INarrativeService
         // a cross-company relationship. Same-id pairs are skipped silently
         // (same cached row, like the hype join); duplicates are counted.
         const double DuplicateThreshold = 0.999;
-        const int MaxPairs = 10;
+        const int MaxDisplayedPairs = 10;
         var empty = new CrossThreadResult();
         var picks = symbols.Select(s => s.Trim().ToUpperInvariant())
             .Where(s => s.Length > 0).Distinct().Take(2).ToList();
@@ -567,7 +567,7 @@ public class NarrativeService : INarrativeService
             // distinct-article cross pair enters the family, including pairs
             // that will never be displayed. Testing only the pairs that clear
             // the display bar would condition the correction on the result.
-            var tested = new List<(CrossThreadPair Pair, int CrossPairs)>();
+            var tested = new List<(CrossThreadPair Pair, int CrossPairs, double RetrievalScore)>();
             var nullPool = new List<double>();
             var duplicates = 0;
             foreach (var ac in aClusters)
@@ -601,9 +601,10 @@ public class NarrativeService : INarrativeService
                     // Duplicates are excluded from the null pool: near-identical
                     // content is not representative of unrelated pairs.
                     nullPool.AddRange(cross);
-                    // The max pair stays the discovery value and the null-model
-                    // statistic; BBM answers the separate question of whether
-                    // the threads as wholes are covered on both sides.
+                    // The max article-pair cosine is candidate retrieval and the
+                    // null-model statistic; it is never reported as similarity.
+                    // BBM answers whether the threads as wholes are covered on
+                    // both sides.
                     var match = NarrativeBestMatch.Compare(
                         MemberUnits(ac, aVec, aDocs), MemberUnits(bc, bVec, bDocs));
                     tested.Add((new CrossThreadPair
@@ -612,7 +613,6 @@ public class NarrativeService : INarrativeService
                         ATitle = aDocs[ac.MaxBy(k => aDocs[k].Title.Length)].Title,
                         BSymbol = bSym,
                         BTitle = bDocs[bc.MaxBy(k => bDocs[k].Title.Length)].Title,
-                        Similarity = Math.Round(best, 3),
                         MeanSimilarity = Math.Round(sum / count, 3),
                         BestMatch = Math.Round(match.Overall, 3),
                         BestMatchShared = Math.Round(match.Shared, 3),
@@ -626,7 +626,7 @@ public class NarrativeService : INarrativeService
                             { Id = aDocs[k].Id, Title = aDocs[k].Title ?? "", Url = aDocs[k].Url ?? "" }).ToList(),
                         BMembers = bc.Select(k => new CrossThreadArticle
                             { Id = bDocs[k].Id, Title = bDocs[k].Title ?? "", Url = bDocs[k].Url ?? "" }).ToList(),
-                    }, count));
+                    }, count, best));
                 }
             // Analytic null tail (no permutation RNG in the product): fit the
             // bulk of the observed cross-pair cosines, then BH at q=0.05 over
@@ -634,7 +634,7 @@ public class NarrativeService : INarrativeService
             // tail in MultiplicityTests.
             var tail = Multiplicity.FitNullTail(nullPool);
             var raw = tested
-                .Select(t => Multiplicity.MaxPValue(t.Pair.Similarity, t.CrossPairs, tail))
+                .Select(t => Multiplicity.MaxPValue(t.RetrievalScore, t.CrossPairs, tail))
                 .ToList();
             var adjusted = Multiplicity.BenjaminiHochberg(raw);
             for (var i = 0; i < tested.Count; i++)
@@ -645,21 +645,21 @@ public class NarrativeService : INarrativeService
             }
             return new CrossThreadResult
             {
-                // Max-pair cosine is the candidate gate only: one hot article
-                // pair can lift it while the threads as wholes are unrelated.
-                // Rank by bidirectional best match (coverage on both sides),
-                // then by cross-thread mean, and keep pairs touching a
+                // The max article-pair cosine is only the candidate gate: one
+                // hot article pair can lift it while the threads as wholes are
+                // unrelated. Rank by bidirectional best match (coverage on both
+                // sides), then by cross-thread mean, and keep pairs touching a
                 // singleton thread in a provisional tail — a singleton has no
                 // cross-thread mean distinct from its single pair, so ordering
-                // it by max would present noise as a relationship.
+                // it by the retrieval score would present noise as a
+                // relationship.
                 Pairs = tested
-                    .Where(t => t.Pair.Similarity >= PairThreshold)
+                    .Where(t => t.RetrievalScore >= PairThreshold)
                     .Select(t => t.Pair)
                     .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
                     .ThenByDescending(p => p.BestMatch)
                     .ThenByDescending(p => p.MeanSimilarity)
-                    .ThenByDescending(p => p.Similarity)
-                    .Take(MaxPairs).ToList(),
+                    .Take(MaxDisplayedPairs).ToList(),
                 DuplicatePairsSkipped = duplicates,
                 TestedPairs = tested.Count,
                 EmbeddingModel = _gemini.EmbeddingModel ?? "",

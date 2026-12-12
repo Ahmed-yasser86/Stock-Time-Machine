@@ -133,7 +133,6 @@ public sealed record CrossThreadPairDto(
     string ATitle,
     string BSymbol,
     string BTitle,
-    double Similarity,
     double MeanSimilarity,
     double BestMatch,
     double BestMatchShared,

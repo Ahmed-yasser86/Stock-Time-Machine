@@ -25,7 +25,7 @@ public static class BenchmarkRunner
             ?? new EmbeddingRunStats("unknown", "unknown", 0, 0, 0, 0, 0, 0, "");
         var unitById = units.ToDictionary(u => u.Id, StringComparer.Ordinal);
         var articleById = articles.ToDictionary(a => a.Id, StringComparer.Ordinal);
-        var mechanisms = MechanismCatalog.All.Append(MechanismCatalog.MaxPair).ToList();
+        var mechanisms = MechanismCatalog.All.ToList();
 
         log($"loaded {articles.Count} articles, {units.Count} units, {pairs.Count} pairs, {store.Count} embeddings");
         var unitSets = units.ToDictionary(
@@ -84,6 +84,9 @@ public static class BenchmarkRunner
         var articleClustering = ArticleClustering(articles, store);
         var duplicates = DuplicateSensitivity(pairs, unitById, unitSets, mechanisms);
         var weighting = WeightingSensitivity(pairs, unitById, unitSets, mechanisms);
+        var weightingComparison = WeightingComparison(companyPairs, mechanisms, articles, store, options);
+        var duplicateInjection = DuplicateInjection(companyPairs, mechanisms, articles, store, options.Seed);
+        var bbmAblations = BbmAblationStudy(companyPairs, mechanisms, store, options);
         var stress = StressExperiments(pairs, unitById, unitSets, units, mechanisms, store, options.Seed);
         var identity = options.IdentityDiagnostic
             ? IdentityDiagnostics(articles, store, mechanisms)
@@ -133,7 +136,10 @@ public static class BenchmarkRunner
             labelSensitivity,
             temporal,
             embeddingNoise,
-            narrativeCategories);
+            narrativeCategories,
+            weightingComparison,
+            duplicateInjection,
+            bbmAblations);
     }
 
     // Composition that can explain a clustering result before any embedding is
@@ -411,7 +417,7 @@ public static class BenchmarkRunner
     // is fixed so the contrast labels do not depend on catalog order.
     private static readonly string[] PrimaryMechanisms =
     {
-        "mean-pool", "max-pair", "bidirectional-best-match", "hybrid-refinement", "weighted-jaccard",
+        "mean-pool", "bidirectional-best-match", "hybrid-refinement", "weighted-jaccard",
     };
 
     // Paired bootstrap standard error of the AUC difference. With a two-sided
@@ -438,7 +444,7 @@ public static class BenchmarkRunner
             return Array.Empty<PowerRow>();
         var names = fullContrasts
             ? PrimaryMechanisms
-            : new[] { "bidirectional-best-match", "max-pair", "mean-pool" };
+            : new[] { "bidirectional-best-match", "mean-pool" };
         var scores = names
             .Select(name => mechanisms.FirstOrDefault(m => m.Name == name))
             .Where(m => m is not null)
@@ -648,6 +654,378 @@ public static class BenchmarkRunner
                 EvaluationMetrics.Spearman(articles, sqrt), aucArticles, aucSqrt, aucSqrt - aucArticles));
         }
         return rows;
+    }
+
+    // Company-level weighting evidence for BBM. Articles is the production
+    // weight (cluster article count); SqrtArticles compresses repeated
+    // (duplicate) mass; Equal ignores size entirely. Intervals resample
+    // companies, and the AUC differences are paired on the same resample.
+    private static IReadOnlyList<WeightingComparisonRow> WeightingComparison(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms,
+        IReadOnlyList<BenchArticle> articles, ArticleEmbeddingStore store, BenchmarkOptions options)
+    {
+        var bbm = mechanisms.First(m => m.Name == "bidirectional-best-match");
+        var duplicates = DuplicateIndex.Build(articles);
+        var articlesPerGroup = duplicates.Groups.ToDictionary(g => g.Key, g => g.Count());
+        int DuplicateArticles(IReadOnlyList<string>? ids) =>
+            ids is null ? 0 : ids.Count(id => duplicates.GroupOf(id) >= 0 && articlesPerGroup[duplicates.GroupOf(id)] > 1);
+        var rows = new List<WeightingComparisonRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            var scopes = new (string Name, List<CompanyPair> Items)[]
+            {
+                ("company-all", list),
+                ("duplicate-touching", list.Where(p => DuplicateArticles(p.ArticleIdsA) > 0 || DuplicateArticles(p.ArticleIdsB) > 0).ToList()),
+                ("unequal-volume", list.Where(p =>
+                {
+                    var low = Math.Max(1, Math.Min(p.ArticleCountA, p.ArticleCountB));
+                    var high = Math.Max(p.ArticleCountA, p.ArticleCountB);
+                    return high / (double)low > 3;
+                }).ToList()),
+            };
+            foreach (var (scope, items) in scopes)
+            {
+                var labels = items.Select(p => p.Positive).ToList();
+                if (items.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+                var clusterA = items.Select(p => p.CompanyA).ToList();
+                var clusterB = items.Select(p => p.CompanyB).ToList();
+                var clusters = clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).Count();
+                var byScheme = new Dictionary<WeightScheme, List<double>>
+                {
+                    [WeightScheme.Articles] = items.Select(p => Score(bbm, p.A, p.B, WeightScheme.Articles)).ToList(),
+                    [WeightScheme.SqrtArticles] = items.Select(p => Score(bbm, p.A, p.B, WeightScheme.SqrtArticles)).ToList(),
+                    [WeightScheme.Equal] = items.Select(p => Score(bbm, p.A, p.B, WeightScheme.Equal)).ToList(),
+                };
+                var seed = options.Seed + UnitBuilder.Seed64(dataset + "|weighting|" + scope);
+                (double Low, double High) Ci(WeightScheme scheme) => ClusterBootstrapCi(
+                    clusterA, clusterB, byScheme[scheme], labels, options.BootstrapResamples, 0.95, seed + (ulong)scheme);
+                var articlesCi = Ci(WeightScheme.Articles);
+                var sqrtCi = Ci(WeightScheme.SqrtArticles);
+                var equalCi = Ci(WeightScheme.Equal);
+                var sqrtDelta = ClusterBootstrapDeltaCi(
+                    clusterA, clusterB, byScheme[WeightScheme.SqrtArticles], byScheme[WeightScheme.Articles],
+                    labels, options.BootstrapResamples, 0.95, seed + 101);
+                var equalDelta = ClusterBootstrapDeltaCi(
+                    clusterA, clusterB, byScheme[WeightScheme.Equal], byScheme[WeightScheme.Articles],
+                    labels, options.BootstrapResamples, 0.95, seed + 202);
+                var aucArticles = EvaluationMetrics.RocAuc(byScheme[WeightScheme.Articles], labels);
+                var aucSqrt = EvaluationMetrics.RocAuc(byScheme[WeightScheme.SqrtArticles], labels);
+                var aucEqual = EvaluationMetrics.RocAuc(byScheme[WeightScheme.Equal], labels);
+                rows.Add(new WeightingComparisonRow(
+                    dataset, scope, items.Count, labels.Count(l => l), clusters,
+                    aucArticles, articlesCi.Low, articlesCi.High,
+                    aucSqrt, sqrtCi.Low, sqrtCi.High,
+                    aucEqual, equalCi.Low, equalCi.High,
+                    sqrtDelta.Mean, sqrtDelta.Low, sqrtDelta.High, sqrtDelta.Low > 0 || sqrtDelta.High < 0,
+                    equalDelta.Mean, equalDelta.Low, equalDelta.High, equalDelta.Low > 0 || equalDelta.High < 0,
+                    EvaluationMetrics.Spearman(byScheme[WeightScheme.Articles], byScheme[WeightScheme.SqrtArticles]),
+                    EvaluationMetrics.Spearman(byScheme[WeightScheme.Articles], byScheme[WeightScheme.Equal])));
+            }
+        }
+        return rows;
+    }
+
+    // Paired company-cluster bootstrap for the AUC difference of two scorings
+    // of the same pairs. One resample scores both schemes on the same pairs.
+    internal static (double Low, double High, double Mean) ClusterBootstrapDeltaCi(
+        IReadOnlyList<string> clusterA, IReadOnlyList<string> clusterB,
+        IReadOnlyList<double> scoresA, IReadOnlyList<double> scoresB, IReadOnlyList<bool> labels,
+        int resamples, double confidence, ulong seed)
+    {
+        var clusters = clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        if (clusters.Count < 3) return (double.NaN, double.NaN, double.NaN);
+        var random = new Random64(seed);
+        var values = new List<double>(resamples);
+        var sample = new string[clusters.Count];
+        for (int r = 0; r < resamples; r++)
+        {
+            for (int i = 0; i < sample.Length; i++) sample[i] = clusters[random.NextInt(clusters.Count)];
+            var present = sample.ToHashSet(StringComparer.Ordinal);
+            var selected = Enumerable.Range(0, labels.Count)
+                .Where(i => present.Contains(clusterA[i]) && present.Contains(clusterB[i]))
+                .ToList();
+            var sampledLabels = selected.Select(i => labels[i]).ToList();
+            if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) continue;
+            values.Add(
+                EvaluationMetrics.RocAuc(selected.Select(i => scoresA[i]).ToList(), sampledLabels)
+                - EvaluationMetrics.RocAuc(selected.Select(i => scoresB[i]).ToList(), sampledLabels));
+        }
+        if (values.Count < Math.Max(20, resamples / 4)) return (double.NaN, double.NaN, double.NaN);
+        var alpha = (1 - confidence) / 2;
+        return (Quantile(values, alpha), Quantile(values, 1 - alpha), values.Average());
+    }
+
+    // Duplicate stress on the company sets:
+    //  - injected: the largest narrative of one side is repeated, which is the
+    //    shape of wire-copy inflation (one story many rows);
+    //  - real: the company set built from all article ids vs one representative
+    //    per text-duplicate group.
+    // Reported per weight scheme so the decision is a measured comparison.
+    private static IReadOnlyList<DuplicateInjectionRow> DuplicateInjection(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms,
+        IReadOnlyList<BenchArticle> articles, ArticleEmbeddingStore store, ulong seed)
+    {
+        var bbm = mechanisms.First(m => m.Name == "bidirectional-best-match");
+        var duplicates = DuplicateIndex.Build(articles);
+        var schemes = new[] { WeightScheme.Articles, WeightScheme.SqrtArticles, WeightScheme.Equal };
+        var rows = new List<DuplicateInjectionRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).Take(300).ToList();
+            if (list.Count < 5) continue;
+            var labels = list.Select(p => p.Positive).ToList();
+            if (!labels.Any(l => l) || labels.All(l => l)) continue;
+            foreach (var scheme in schemes)
+            {
+                var baseline = list.Select(p => Score(bbm, p.A, p.B, scheme)).ToList();
+                var merged = list.Select(p => Score(bbm, InflateLargestNarrative(p.A, separate: false), p.B, scheme)).ToList();
+                rows.Add(InflationRow(dataset, scheme.ToString(), "injected-merged-duplicates", list, labels, baseline, merged));
+                var separateInjection = list.Select(p => Score(bbm, InflateLargestNarrative(p.A, separate: true), p.B, scheme)).ToList();
+                rows.Add(InflationRow(dataset, scheme.ToString(), "injected-separate-duplicates", list, labels, baseline, separateInjection));
+
+                var raw = list.Select(p => Score(bbm, p.A, p.B, scheme)).ToList();
+                var deduped = list.Select(p => Score(bbm,
+                    SetBuilder.Build(p.CompanyA + "#dedup", Representatives(p.ArticleIdsA, duplicates), store), p.B,
+                    scheme)).ToList();
+                rows.Add(InflationRow(dataset, scheme.ToString(), "real-duplicates", list, labels, deduped, raw));
+            }
+        }
+        return rows;
+    }
+
+    private static DuplicateInjectionRow InflationRow(
+        string dataset, string scheme, string experiment, IReadOnlyList<CompanyPair> list,
+        IReadOnlyList<bool> labels, IReadOnlyList<double> baseline, IReadOnlyList<double> changed)
+    {
+        var deltas = baseline.Zip(changed, (b, c) => c - b).ToList();
+        var positive = Enumerable.Range(0, list.Count).Where(i => labels[i]).Select(i => deltas[i]).ToList();
+        var negative = Enumerable.Range(0, list.Count).Where(i => !labels[i]).Select(i => deltas[i]).ToList();
+        return new DuplicateInjectionRow(
+            dataset, scheme, experiment, list.Count, labels.Count(l => l),
+            positive.Count == 0 ? double.NaN : positive.Average(),
+            negative.Count == 0 ? double.NaN : negative.Average(),
+            deltas.Select(Math.Abs).Average(),
+            EvaluationMetrics.Spearman(baseline, changed),
+            EvaluationMetrics.RocAuc(baseline, labels),
+            EvaluationMetrics.RocAuc(changed, labels));
+    }
+
+    private static NarrativeSet InflateLargestNarrative(NarrativeSet set, bool separate)
+    {
+        if (set.IsEmpty) return set;
+        var clusters = set.Clusters.ToList();
+        var index = Enumerable.Range(0, clusters.Count).OrderByDescending(i => clusters[i].Count).First();
+        var largest = clusters[index];
+        var copies = (int)Math.Clamp(Math.Round(largest.Count), 1, 5);
+        if (separate)
+        {
+            for (int i = 0; i < copies; i++)
+                clusters.Add(new NarrativeCluster(largest.Vector, 1, largest.Members));
+        }
+        else
+        {
+            // Duplicates of one story normally land in the same cluster, so
+            // their mass raises that cluster's count rather than its number.
+            clusters[index] = new NarrativeCluster(largest.Vector, largest.Count + copies, largest.Members);
+        }
+        return set.WithClusters(clusters);
+    }
+
+    private static IReadOnlyList<string> Representatives(IReadOnlyList<string>? ids, DuplicateIndex duplicates)
+    {
+        if (ids is null) return Array.Empty<string>();
+        var seen = new HashSet<int>();
+        var keep = new List<string>();
+        foreach (var id in ids)
+        {
+            var group = duplicates.GroupOf(id);
+            if (group >= 0 && !seen.Add(group)) continue;
+            keep.Add(id);
+        }
+        return keep;
+    }
+
+
+    // Pre-registered BBM design variants, all scored on the same company pairs
+    // and compared with paired company-cluster bootstrap intervals. Nothing is
+    // selected on the test split; the row is descriptive evidence over the whole
+    // corpus and a variant is only accepted when its interval excludes zero.
+    private static IReadOnlyList<BbmAblationRow> BbmAblationStudy(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms,
+        ArticleEmbeddingStore store, BenchmarkOptions options)
+    {
+        var bbm = mechanisms.First(m => m.Name == "bidirectional-best-match");
+        var hybrid = mechanisms.FirstOrDefault(m => m.Name == "hybrid-refinement");
+        var rows = new List<BbmAblationRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            var labels = list.Select(p => p.Positive).ToList();
+            if (list.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+            var clusterA = list.Select(p => p.CompanyA).ToList();
+            var clusterB = list.Select(p => p.CompanyB).ToList();
+            var clusters = clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).Count();
+            var baseline = list.Select(p => Score(bbm, p.A, p.B, WeightScheme.Articles)).ToList();
+            var variants = new List<(string Name, Func<CompanyPair, double> Score)>
+            {
+                ("bbm-sqrt-weight", p => Score(bbm, p.A, p.B, WeightScheme.SqrtArticles)),
+                ("bbm-equal-weight", p => Score(bbm, p.A, p.B, WeightScheme.Equal)),
+                ("bbm-floor-0.30", p => Bbm(p.A, p.B, WeightScheme.Articles, floor: 0.30)),
+                ("bbm-floor-0.50", p => Bbm(p.A, p.B, WeightScheme.Articles, floor: 0.50)),
+                ("bbm-arithmetic", p => Bbm(p.A, p.B, WeightScheme.Articles, combine: "arithmetic")),
+                ("bbm-min-directed", p => Bbm(p.A, p.B, WeightScheme.Articles, combine: "min")),
+                ("bbm-one-to-one", p => BbmOneToOne(p.A, p.B, WeightScheme.Articles)),
+                ("bbm-article-level", p => Score(bbm,
+                    ArticleLevelSet(p.CompanyA + "#articles", p.ArticleIdsA, store),
+                    ArticleLevelSet(p.CompanyB + "#articles", p.ArticleIdsB, store),
+                    WeightScheme.Articles)),
+                ("bbm-medoid", p => Score(bbm, MedoidSet(p.A), MedoidSet(p.B), WeightScheme.Articles)),
+            };
+            if (hybrid is not null)
+                variants.Add(("hybrid-refinement", p => Score(hybrid, p.A, p.B, WeightScheme.Articles)));
+            foreach (var (name, score) in variants)
+            {
+                var scores = list.Select(score).ToList();
+                var seed = options.Seed + UnitBuilder.Seed64(dataset + "|ablation|" + name);
+                var (low, high) = ClusterBootstrapCi(
+                    clusterA, clusterB, scores, labels, options.BootstrapResamples, 0.95, seed);
+                var delta = ClusterBootstrapDeltaCi(
+                    clusterA, clusterB, scores, baseline, labels, options.BootstrapResamples, 0.95, seed + 7);
+                rows.Add(new BbmAblationRow(
+                    dataset, name, list.Count, labels.Count(l => l), clusters,
+                    EvaluationMetrics.RocAuc(scores, labels), low, high,
+                    delta.Mean, delta.Low, delta.High, delta.Low > 0 || delta.High < 0,
+                    EvaluationMetrics.Spearman(scores, baseline)));
+            }
+        }
+        return rows;
+    }
+
+    // BBM with a configurable weak-match floor and directed-score combination.
+    private static double Bbm(
+        NarrativeSet a, NarrativeSet b, WeightScheme scheme,
+        double floor = 0, string combine = "harmonic")
+    {
+        if (a.IsEmpty || b.IsEmpty) return 0;
+        var p = NormalizedWeights(a, scheme);
+        var q = NormalizedWeights(b, scheme);
+        int n = a.Clusters.Count, m = b.Clusters.Count;
+        double aSide = 0, bSide = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double best = 0;
+            for (int j = 0; j < m; j++)
+            {
+                var cos = Dot(a.Clusters[i].Vector, b.Clusters[j].Vector);
+                if (cos >= floor) best = Math.Max(best, cos);
+            }
+            aSide += p[i] * best;
+        }
+        for (int j = 0; j < m; j++)
+        {
+            double best = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var cos = Dot(a.Clusters[i].Vector, b.Clusters[j].Vector);
+                if (cos >= floor) best = Math.Max(best, cos);
+            }
+            bSide += q[j] * best;
+        }
+        var overall = combine switch
+        {
+            "arithmetic" => (aSide + bSide) / 2,
+            "min" => Math.Min(aSide, bSide),
+            _ => aSide + bSide <= 0 ? 0 : 2 * aSide * bSide / (aSide + bSide),
+        };
+        return Math.Clamp(overall, 0, 1);
+    }
+
+    // Greedy one-to-one matching by cosine: each narrative can be matched once,
+    // so a single counterpart cannot serve many clusters on the other side.
+    private static double BbmOneToOne(NarrativeSet a, NarrativeSet b, WeightScheme scheme)
+    {
+        if (a.IsEmpty || b.IsEmpty) return 0;
+        var p = NormalizedWeights(a, scheme);
+        var q = NormalizedWeights(b, scheme);
+        var candidates = new List<(int I, int J, double Cos)>();
+        for (int i = 0; i < a.Clusters.Count; i++)
+            for (int j = 0; j < b.Clusters.Count; j++)
+                candidates.Add((i, j, Dot(a.Clusters[i].Vector, b.Clusters[j].Vector)));
+        var usedA = new bool[a.Clusters.Count];
+        var usedB = new bool[b.Clusters.Count];
+        double shared = 0;
+        foreach (var (i, j, cos) in candidates.OrderByDescending(c => c.Cos))
+        {
+            if (cos < 0.5 || usedA[i] || usedB[j]) continue;
+            usedA[i] = usedB[j] = true;
+            shared += Math.Min(p[i], q[j]) * cos;
+        }
+        return Math.Clamp(shared, 0, 1);
+    }
+
+    // One narrative per article: no clustering step, so the comparison measures
+    // what clustering loses rather than what BBM does with its output.
+    private static NarrativeSet ArticleLevelSet(string label, IReadOnlyList<string>? ids, ArticleEmbeddingStore store)
+    {
+        if (ids is null) return new NarrativeSet(label, Array.Empty<NarrativeCluster>());
+        var clusters = ids
+            .Where(store.Contains)
+            .Select(id =>
+            {
+                var unit = SetBuilder.Unit(store[id]);
+                return new NarrativeCluster(unit, 1, new[] { unit });
+            })
+            .ToList();
+        return new NarrativeSet(label, clusters);
+    }
+
+    // Replace each centroid with its most central member (medoid).
+    private static NarrativeSet MedoidSet(NarrativeSet set)
+    {
+        if (set.IsEmpty) return set;
+        var clusters = new List<NarrativeCluster>();
+        foreach (var cluster in set.Clusters)
+        {
+            if (cluster.Members is not { Count: > 1 } members)
+            {
+                clusters.Add(cluster);
+                continue;
+            }
+            var best = 0;
+            var bestScore = double.NegativeInfinity;
+            for (int i = 0; i < members.Count; i++)
+            {
+                var sum = 0.0;
+                for (int j = 0; j < members.Count; j++)
+                    if (i != j) sum += Dot(members[i], members[j]);
+                if (sum > bestScore)
+                {
+                    bestScore = sum;
+                    best = i;
+                }
+            }
+            clusters.Add(new NarrativeCluster(members[best], cluster.Count, cluster.Members));
+        }
+        return set.WithClusters(clusters);
+    }
+
+    private static double[] NormalizedWeights(NarrativeSet set, WeightScheme scheme)
+    {
+        var weights = set.Clusters.Select(c => c.Weight(scheme)).ToArray();
+        var total = weights.Sum();
+        if (total <= 0)
+            return Enumerable.Repeat(1.0 / Math.Max(1, weights.Length), weights.Length).ToArray();
+        for (int i = 0; i < weights.Length; i++) weights[i] /= total;
+        return weights;
+    }
+
+    private static double Dot(double[] a, double[] b)
+    {
+        double sum = 0;
+        int n = Math.Min(a.Length, b.Length);
+        for (int i = 0; i < n; i++) sum += a[i] * b[i];
+        return sum;
     }
 
     // Three perturbations that the plain accuracy table cannot show:

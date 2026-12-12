@@ -74,7 +74,7 @@ public class MechanismTests
     }
 
     // The core inflation guarantee: one shared narrative out of ten must not
-    // read as a near-perfect company match. Max-pair is the foil that does.
+    // read as a near-perfect company match.
     [Fact]
     public void OneMatchingNarrative_CannotInflateBidirectionalMatch()
     {
@@ -83,12 +83,10 @@ public class MechanismTests
         for (int i = 1; i < 10; i++) bClusters.Add(Sets.Cluster(Sets.Axis(Dim, i), 1));
         var b = Sets.Set("b", bClusters.ToArray());
 
-        var maxPair = MechanismCatalog.MaxPair.Compare(a, b, WeightScheme.Articles).Overall;
         var bbm = Find("bidirectional-best-match").Compare(a, b, WeightScheme.Articles).Overall;
         var hybrid = Find("hybrid-refinement").Compare(a, b, WeightScheme.Articles).Overall;
         var jaccard = Find("weighted-jaccard").Compare(a, b, WeightScheme.Articles).Overall;
 
-        Assert.Equal(1.0, maxPair, 9);
         Assert.True(bbm < 0.25, $"bidirectional best match inflated to {bbm}");
         Assert.True(hybrid < 0.25, $"hybrid inflated to {hybrid}");
         Assert.True(jaccard < 0.25, $"jaccard inflated to {jaccard}");

@@ -106,7 +106,7 @@ export function SignalCard({
 
         {signal.resemblance && signal.resemblance.length > 0 && (
           <div>
-            <p className="text-xs font-medium text-fg-dim">Resembles past peaks (embedding similarity)</p>
+            <p className="text-xs font-medium text-fg-dim">Resembles past peaks (BBM over article sets)</p>
             <ul className="mt-1 space-y-1 text-sm">
               {signal.resemblance.map((r) => (
                 <li key={r.caseId}>
@@ -132,8 +132,8 @@ export function SignalCard({
                   {r.newsSource && (
                     <span className="text-xs text-fg-dim">[{newsSourceLabel(r.newsSource)}] </span>
                   )}
-                  <span className="text-xs text-fg-dim">similarity {r.similarity.toFixed(3)} (cosine 0–1)
-                    {r.bestMatch !== undefined && ` · best match ${r.bestMatch.toFixed(3)}`} — resemblance, not relatedness proof</span>
+                  <span className="text-xs text-fg-dim">retrieval score {r.similarity.toFixed(3)} (cosine 0–1)
+                    {r.bestMatch != null && ` · best match ${r.bestMatch.toFixed(3)}`} — resemblance, not relatedness proof</span>
                   {r.embeddingModel && (
                     <span className="ml-1 font-mono text-[10px] text-fg-dim">[{r.embeddingModel}]</span>
                   )}

@@ -77,7 +77,7 @@ public class EdgeCaseTests
         var zeroCount = new NarrativeSet("zero", new[] { new NarrativeCluster(Sets.Axis(8, 0), 0) });
         var one = new NarrativeSet("one", new[] { new NarrativeCluster(Sets.Axis(8, 0), 1) });
 
-        foreach (var mechanism in MechanismCatalog.All.Append(MechanismCatalog.MaxPair))
+        foreach (var mechanism in MechanismCatalog.All)
         {
             Assert.Equal(0.0, mechanism.Compare(empty, one, WeightScheme.Articles).Overall, 9);
             Assert.Equal(0.0, mechanism.Compare(one, empty, WeightScheme.Articles).Overall, 9);

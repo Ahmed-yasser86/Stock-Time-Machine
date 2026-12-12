@@ -17,7 +17,7 @@ public sealed record HypeResemblanceDto(
     string Symbol,
     DateOnly PeakDate,
     double Similarity,
-    double BestMatch,
+    double? BestMatch,
     string Kind,
     // Same provenance rule as supporters; "" = unknown (no badge).
     string NewsSource,

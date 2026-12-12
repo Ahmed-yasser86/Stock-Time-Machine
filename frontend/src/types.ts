@@ -269,10 +269,10 @@ export interface CrossThreadPair {
   aTitle: string;
   bSymbol: string;
   bTitle: string;
-  similarity: number;
   meanSimilarity: number;
   // Bidirectional best match over both threads' member sets (coverage-aware;
-  // ranked ahead of the raw mean). Optional on older payloads.
+  // the narrative-similarity mechanism used for ranking). Optional on older
+  // payloads.
   bestMatch?: number;
   bestMatchShared?: number;
   bestMatchSpecific?: number;
@@ -418,9 +418,9 @@ export interface HypeResemblance {
   symbol: string;
   peakDate: string;
   similarity: number;
-  // Set-to-set best match when both sides hold full article sets; absent on
-  // older payloads and equal to similarity on the single-vector ANN path.
-  bestMatch?: number;
+  // Set-to-set best match when both sides hold full article sets; null when
+  // the path compares single vectors (the retrieval cosine is not relabeled).
+  bestMatch?: number | null;
   kind: 'strong' | 'pattern' | 'narrative' | string;
   // Registry-case source provenance (optional: absent on older payloads,
   // "" when the vector hit had no registry row).

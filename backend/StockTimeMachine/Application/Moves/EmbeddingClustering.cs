@@ -6,8 +6,8 @@ namespace StockTimeMachine;
 // and lives separately: tuning one must never move the other.
 // Deterministic given the same vectors; vectors themselves come from the
 // (versioned, non-deterministic) embedding model — hence the AI label.
-// Linkage is AVERAGE (mean pairwise cosine), not single/max: max-pair
-// merging chains distinct narratives through bridge articles (measured:
+// Linkage is AVERAGE (mean pairwise cosine), not single linkage (max
+// pairwise): single-linkage merging chains distinct narratives through bridge articles (measured:
 // a 164-article blob with median pairwise 0.70 and 81% of pairs below the
 // threshold). Average linkage keeps the merge bar honest for every member.
 //

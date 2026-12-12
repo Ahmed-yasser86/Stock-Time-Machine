@@ -95,6 +95,69 @@ public sealed record WeightingRow(
     double AucSqrt,
     double DeltaAuc);
 
+// Company-level weighting evidence for BBM: AUC under each weight scheme with
+// company-cluster bootstrap intervals, plus paired bootstrap intervals for the
+// AUC differences. A difference is only evidence when its interval excludes 0.
+public sealed record WeightingComparisonRow(
+    string Dataset,
+    string Scope,
+    int Pairs,
+    int Positives,
+    int Clusters,
+    double AucArticles,
+    double AucArticlesLow,
+    double AucArticlesHigh,
+    double AucSqrt,
+    double AucSqrtLow,
+    double AucSqrtHigh,
+    double AucEqual,
+    double AucEqualLow,
+    double AucEqualHigh,
+    double DeltaSqrt,
+    double DeltaSqrtLow,
+    double DeltaSqrtHigh,
+    bool SqrtSignificant,
+    double DeltaEqual,
+    double DeltaEqualLow,
+    double DeltaEqualHigh,
+    bool EqualSignificant,
+    double SpearmanArticlesVsSqrt,
+    double SpearmanArticlesVsEqual);
+
+// Effect of duplicate mass on BBM under each weight scheme. Inflation is
+// score(after duplicate augmentation) - score(before); a scheme that resists
+// duplicates keeps it near zero without losing rank agreement.
+// One pre-registered BBM design variant compared with the production BBM on
+// the same company pairs. Delta intervals are paired company-cluster
+// bootstraps, so a variant is only accepted when its interval excludes zero.
+public sealed record BbmAblationRow(
+    string Dataset,
+    string Variant,
+    int Pairs,
+    int Positives,
+    int Clusters,
+    double Auc,
+    double AucLow,
+    double AucHigh,
+    double DeltaVsBaseline,
+    double DeltaLow,
+    double DeltaHigh,
+    bool Significant,
+    double SpearmanVsBaseline);
+
+public sealed record DuplicateInjectionRow(
+    string Dataset,
+    string Scheme,
+    string Experiment,
+    int Pairs,
+    int Positives,
+    double MeanInflationPositive,
+    double MeanInflationNegative,
+    double MeanAbsInflation,
+    double SpearmanWithBaseline,
+    double AucBaseline,
+    double AucWithInjected);
+
 public sealed record StressRow(
     string Mechanism,
     string Dataset,
@@ -254,4 +317,7 @@ public sealed record BenchmarkReport(
     IReadOnlyList<LabelSensitivityRow>? LabelSensitivity = null,
     IReadOnlyList<TemporalRow>? Temporal = null,
     IReadOnlyList<EmbeddingNoiseRow>? EmbeddingNoise = null,
-    IReadOnlyList<NarrativeCategoryRow>? NarrativeCategories = null);
+    IReadOnlyList<NarrativeCategoryRow>? NarrativeCategories = null,
+    IReadOnlyList<WeightingComparisonRow>? WeightingComparison = null,
+    IReadOnlyList<DuplicateInjectionRow>? DuplicateInjection = null,
+    IReadOnlyList<BbmAblationRow>? BbmAblations = null);
