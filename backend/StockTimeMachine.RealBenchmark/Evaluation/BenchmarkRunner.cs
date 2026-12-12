@@ -89,6 +89,7 @@ public static class BenchmarkRunner
             : new List<IdentityDiagnosticRow>();
 
         var splits = SplitInventoryRows(units, pairs, unitById);
+        var composition = Composition(articles);
         var notes = Notes(articles, units, pairs, companyPairs, embedding);
         log("evaluation complete");
         return new BenchmarkReport(
@@ -116,7 +117,36 @@ public static class BenchmarkRunner
             stress,
             power,
             identity,
-            notes);
+            notes,
+            composition);
+    }
+
+    // Composition that can explain a clustering result before any embedding is
+    // involved: how many companies, how many articles each, how dense the event
+    // annotations are, and how long the texts are.
+    private static IReadOnlyList<CompositionRow> Composition(IReadOnlyList<BenchArticle> articles)
+    {
+        var rows = new List<CompositionRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = articles.Where(a => a.Dataset == dataset).ToList();
+            if (list.Count == 0) continue;
+            var byCompany = list.GroupBy(a => a.Company).ToList();
+            var perCompany = byCompany.Select(g => g.Count()).OrderBy(x => x).ToList();
+            var middle = perCompany.Count / 2;
+            var median = perCompany.Count % 2 == 1
+                ? perCompany[middle]
+                : (perCompany[middle - 1] + perCompany[middle]) / 2.0;
+            rows.Add(new CompositionRow(
+                dataset, list.Count, byCompany.Count,
+                byCompany.Count(g => g.Count() == 1), median, perCompany.Max(),
+                list.SelectMany(a => a.Types).Distinct(StringComparer.Ordinal).Count(),
+                list.SelectMany(a => a.Subtypes).Distinct(StringComparer.Ordinal).Count(),
+                list.Average(a => a.Events.Count),
+                list.Average(a => a.Text.Length),
+                list.Count(a => a.Date is not null)));
+        }
+        return rows;
     }
 
     private static IEnumerable<MechanismMetric> UnitMetrics(
@@ -149,14 +179,18 @@ public static class BenchmarkRunner
                 validation.Select(p => Score(mechanism, unitSets[p.UnitA], unitSets[p.UnitB], WeightScheme.Articles)).ToList(),
                 validation.Select(p => p.IsPositive).ToList());
             yield return MetricFor(mechanism.Name, dataset, level, "test", "articles",
-                testScores, testLabels, testGrades, threshold, options);
+                testScores, testLabels, testGrades, threshold, options,
+                test.Select(p => unitById[p.UnitA].Company).ToList(),
+                test.Select(p => unitById[p.UnitB].Company).ToList());
 
             // Descriptive all-pairs row: no model is fitted, and the threshold
             // still comes from validation, so this only tightens the CI.
             yield return MetricFor(mechanism.Name, dataset, level, "all", "articles",
                 relevant.Select(p => Score(mechanism, unitSets[p.UnitA], unitSets[p.UnitB], WeightScheme.Articles)).ToList(),
                 relevant.Select(p => p.IsPositive).ToList(),
-                relevant.Select(p => p.Grade).ToList(), threshold, options);
+                relevant.Select(p => p.Grade).ToList(), threshold, options,
+                relevant.Select(p => unitById[p.UnitA].Company).ToList(),
+                relevant.Select(p => unitById[p.UnitB].Company).ToList());
         }
     }
 
@@ -263,12 +297,16 @@ public static class BenchmarkRunner
             }
         }
         var (precision, recall, f1) = Prf(scores, labels, threshold);
+        var clusters = clusterA is null || clusterB is null
+            ? 0
+            : clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).Count();
         return new MechanismMetric(
             mechanism, dataset, level, split, weighting, scores.Count, labels.Count(l => l),
             auc, low, high,
             labels.Any(l => l) ? EvaluationMetrics.AveragePrecision(scores, labels) : double.NaN,
             grades.Distinct().Count() > 1 ? EvaluationMetrics.Spearman(scores, grades) : double.NaN,
-            threshold, precision, recall, f1);
+            threshold, precision, recall, f1,
+            clusters, clusters);
     }
 
     // Cluster bootstrap over companies: companies are resampled with
@@ -739,7 +777,7 @@ public static class BenchmarkRunner
             "Pair labels: duplicate = text 5-gram Jaccard >= 0.8 or exact normalized text; identical = same company and same human subtype+polarity set; equivalent = same human subtype+polarity set across companies; partial = subtype Jaccard >= 0.5; related-distinct = shared event type only; unrelated = no shared event type.",
             "Primary binary positive = identical/equivalent/partial; related-distinct and unrelated are negative. Duplicates and split-half identity are reported separately so the benchmark cannot be won by duplicate inflation.",
             $"Embedding: {embedding.Model} ({embedding.Revision}), production-compatible 1000-character chunking and mean pooling; {embedding.Chunks} chunks, {embedding.Requests} requests, {embedding.CacheHits} cache hits, ~{embedding.EstimatedTokens:F0} tokens, ~${embedding.EstimatedUsd:F4} at $0.20/M tokens.",
-            "Thresholds for Precision/Recall/F1 are selected on the validation split only; AUC/AP/Spearman are threshold-free. Bootstrap CIs resample pairs (500 by default) and do not model shared-company dependence, so they are optimistic about independence.",
+            "Thresholds for Precision/Recall/F1 are selected on the validation split only; AUC/AP/Spearman are threshold-free. Bootstrap CIs resample companies with replacement (company-cluster) for every row that carries company ids, so pairs sharing a company are not treated as independent. Effective n is the number of distinct companies: a conservative independent-unit count, not a variance-based design-effect ESS.",
         };
         return notes;
     }

@@ -42,14 +42,14 @@ public static class Program
                 Metadata(artifacts);
                 return 0;
             case "embed":
-                await Embed(root, artifacts, flags);
-                return 0;
+                return await Embed(root, artifacts, flags);
             case "evaluate":
                 Evaluate(options);
                 return 0;
             case "all":
                 Prepare(root, artifacts, IntFlag(flags, "edt-max", 500), IntFlag(flags, "cap", 30));
-                await Embed(root, artifacts, flags);
+                var status = await Embed(root, artifacts, flags);
+                if (status != 0) return status;
                 Evaluate(options);
                 return 0;
             default:
@@ -69,8 +69,15 @@ public static class Program
         "  --seed=N          deterministic seed (default 20261211)\n" +
         "  --max-chunks=N    embedding chunk cap (default 2500)\n" +
         "  --batch-size=N    chunks per batchEmbedContents request (default 16)\n" +
-        "  --delay-ms=N      spacing between embedding requests (default 500)\n" +
-        "  --wait-for-quota  sleep once for the server-stated quota reset instead of failing\n" +
+        "  --resume          keep retrying transient/quota failures with backoff until done or the cost cap is hit\n" +
+        "  --rate=N          embedding requests per minute (minimum interval = 60/N seconds; default 120 = 500ms)\n" +
+        "  --min-interval-ms=N  minimum interval between request starts (used when --rate is absent; --delay-ms is an alias)\n" +
+        "  --tpm=N           tokens per minute budget (default 30000, mirrors the gemini-embed policy)\n" +
+        "  --requests-per-day=N  daily request budget (default 1000)\n" +
+        "  --retry-max-s=N   cap on an honoured server Retry-After (default 90; backoff ladder 90/120/180)\n" +
+        "  --attempts-before-daily=N  multi-hour 429s before assuming the daily quota is exhausted (default 20)\n" +
+        "  --max-cost-usd=X  hard spend cap for this run (default 0.15 at $0.20/M tokens)\n" +
+        "  --wait-for-quota  legacy: sleep once for the server-stated quota reset instead of failing\n" +
         "  --only-dataset=N  embed only SENTiVENT or EDT\n" +
         "  --no-identity     skip the half-company identity diagnostic");
 
@@ -205,7 +212,12 @@ public static class Program
         Console.WriteLine($"recorded {store.Count} articles, {dimensions} dimensions, {chunks} chunks, ~{tokens:F0} tokens, model {model}");
     }
 
-    private static async Task Embed(string root, string artifacts, IReadOnlyDictionary<string, string> flags)
+    // Resumable embedding: every successful chunk is cached by content hash and
+    // every article is persisted to embeddings.tsv before the next request, so a
+    // restart (or a new process after a quota wait) never re-spends quota.
+    // --resume retries 429/quota/5xx with strict pacing, Retry-After and
+    // exponential backoff until the sample is embedded or the cost cap is hit.
+    private static async Task<int> Embed(string root, string artifacts, IReadOnlyDictionary<string, string> flags)
     {
         var articles = Persistence.ReadJsonl<BenchArticle>(Path.Combine(artifacts, "articles.jsonl"));
         var store = new ArticleEmbeddingStore(Path.Combine(artifacts, "embeddings.tsv"));
@@ -225,22 +237,57 @@ public static class Program
             .ToList();
         var apiKey = ApiKey(root);
         var model = Environment.GetEnvironmentVariable("GEMINI_EMBEDDING_MODEL") ?? "gemini-embedding-2-preview";
+        var interval = flags.ContainsKey("rate")
+            ? RateLimitPolicy.IntervalForRate(IntFlag(flags, "rate", 120))
+            : TimeSpan.FromMilliseconds(IntFlag(flags, "min-interval-ms", IntFlag(flags, "delay-ms", 500)));
+        var resume = flags.ContainsKey("resume");
+        var policy = new RateLimitPolicy
+        {
+            MinInterval = interval,
+            MaxRetries = resume ? int.MaxValue : flags.ContainsKey("wait-for-quota") ? 1 : 0,
+            MaxHonoredRetryAfter = TimeSpan.FromSeconds(IntFlag(flags, "retry-max-s", 90)),
+            AttemptsBeforeDailyWait = IntFlag(flags, "attempts-before-daily", 20),
+            TokensPerMinute = IntFlag(flags, "tpm", 30_000),
+            RequestsPerDay = IntFlag(flags, "requests-per-day", 1_000),
+        };
+        var budget = new CostBudget(
+            flags.TryGetValue("max-cost-usd", out var capText)
+                && double.TryParse(capText, NumberStyles.Float, CultureInfo.InvariantCulture, out var cap)
+                ? cap : 0.15,
+            0.20);
         Console.WriteLine($"articles {articles.Count}, already embedded {articles.Count - missing.Count}, to embed {missing.Count}");
-        Console.WriteLine($"model {model}, batch {IntFlag(flags, "batch-size", 16)}, chunks cap {IntFlag(flags, "max-chunks", 2500)}");
+        Console.WriteLine($"model {model}, batch {IntFlag(flags, "batch-size", 16)}, chunks cap {IntFlag(flags, "max-chunks", 2500)}, " +
+            $"min interval {interval.TotalMilliseconds:F0}ms, resume {resume}, cost cap ${budget.CapUsd:F2}");
 
         using var embedder = new GeminiEmbedder(
             apiKey, model, Path.Combine(artifacts, "embedding-cache.jsonl"),
-            IntFlag(flags, "delay-ms", 500), IntFlag(flags, "max-chunks", 2500),
-            IntFlag(flags, "batch-size", 16), flags.ContainsKey("wait-for-quota"));
-        int done = 0;
-        var total = missing.Count;
-        foreach (var article in missing)
+            policy, IntFlag(flags, "max-chunks", 2500), IntFlag(flags, "batch-size", 16), budget);
+        var status = 0;
+        var note = $"wall 0s; tpm {policy.TokensPerMinute:F0}; requests/day {policy.RequestsPerDay}; counters and cost from this process only";
+        try
         {
-            var vector = await embedder.EmbedAsync(article.Text);
-            store.Add(article.Id, vector);
-            done++;
-            if (done % 10 == 0 || done == total)
-                Console.WriteLine($"  embedded {done}/{total} ({embedder.Requests} requests, {embedder.CacheHits} cache hits, ~{embedder.EstimatedTokens:F0} tokens)");
+            int done = 0;
+            var total = missing.Count;
+            foreach (var article in missing)
+            {
+                var vector = await embedder.EmbedAsync(article.Text);
+                store.Add(article.Id, vector);
+                done++;
+                if (done % 10 == 0 || done == total)
+                    Console.WriteLine($"  embedded {done}/{total} ({embedder.Requests} requests, {embedder.CacheHits} cache hits, ~{embedder.EstimatedTokens:F0} tokens)");
+            }
+        }
+        catch (CostCapExceededException exception)
+        {
+            Console.WriteLine($"stopped at the cost cap: {exception.Message}");
+            note = "stopped at the cost cap; " + note;
+            status = 3;
+        }
+        catch (QuotaExhaustedException exception)
+        {
+            Console.WriteLine($"stopped by quota: {exception.Message}");
+            note = "stopped by quota; " + note;
+            status = 4;
         }
 
         var dimensions = store.Count == 0 ? 0 : store.All.Values.First().Length;
@@ -248,12 +295,14 @@ public static class Program
             model, "gemini-embedding-2-preview routes to gemini-embedding-2 from 2026-11-06 (same embedding space)",
             embedder.Chunks, embedder.Requests, embedder.CacheHits,
             embedder.EstimatedTokens, embedder.EstimatedUsd, store.Count, DateTime.UtcNow.ToString("o"),
-            dimensions, IntFlag(flags, "batch-size", 16), "counters and cost from this process only");
+            dimensions, IntFlag(flags, "batch-size", 16),
+            $"wall {embedder.WallTime.TotalSeconds:F0}s; tpm {policy.TokensPerMinute:F0}; requests/day {policy.RequestsPerDay}; {note}");
         Persistence.WriteJson(Path.Combine(artifacts, "embedding-run.json"), stats);
         store.ExportCorpus(
             Path.Combine(artifacts, "embeddings.txt"),
             articles.ToDictionary(a => a.Id, a => a.Company, StringComparer.Ordinal));
-        Console.WriteLine($"embedded {store.Count} articles; chunks {embedder.Chunks}, requests {embedder.Requests}, cache hits {embedder.CacheHits}, tokens ~{embedder.EstimatedTokens:F0}, cost ~${embedder.EstimatedUsd:F4}");
+        Console.WriteLine($"embedded {store.Count} articles; chunks {embedder.Chunks}, requests {embedder.Requests}, cache hits {embedder.CacheHits}, tokens ~{embedder.EstimatedTokens:F0}, cost ~${embedder.EstimatedUsd:F4}, wall {embedder.WallTime.TotalMinutes:F1} min");
+        return status;
     }
 
     private static void Evaluate(BenchmarkOptions options)
@@ -261,13 +310,21 @@ public static class Program
         var report = BenchmarkRunner.Run(options, message => Console.WriteLine($"  {message}"));
         Persistence.WriteJson(Path.Combine(options.ArtifactsDir, "report.json"), report);
         Console.WriteLine();
+        Console.WriteLine("DATASET COMPOSITION (measured from the prepared articles)");
+        foreach (var row in report.Composition ?? Array.Empty<CompositionRow>())
+            Console.WriteLine($"  {row.Dataset,-9} articles {row.Articles,4} companies {row.Companies,3} single-article {row.SingleArticleCompanies,3}  median/company {row.MedianArticlesPerCompany,4:F0} max {row.MaxArticlesPerCompany,3}  types {row.EventTypes,2} subtypes {row.EventSubtypes,2}  events/article {row.MeanEventsPerArticle,5:F2}  chars {row.MeanTextChars,6:F0}  dated {row.DatedArticles,4}");
+        Console.WriteLine();
         Console.WriteLine("UNIT PAIRS (test, non-duplicate)");
         foreach (var row in report.Metrics.Where(r => r.Level != "company").OrderBy(r => r.Dataset).ThenBy(r => r.Level).ThenByDescending(r => r.Auc))
-            Console.WriteLine($"  {row.Dataset,-9} {row.Level,-7} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {(double.IsNaN(row.Auc) ? "n/a" : row.Auc.ToString("F3", CultureInfo.InvariantCulture))} [{F(row.AucLow)}, {F(row.AucHigh)}]  AP {F(row.AveragePrecision)}  F1 {F(row.F1)} @ {F(row.Threshold)}");
+            Console.WriteLine($"  {row.Dataset,-9} {row.Level,-7} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3} eff {row.EffectiveN,4:F0}  AUC {(double.IsNaN(row.Auc) ? "n/a" : row.Auc.ToString("F3", CultureInfo.InvariantCulture))} [{F(row.AucLow)}, {F(row.AucHigh)}]  AP {F(row.AveragePrecision)}  F1 {F(row.F1)} @ {F(row.Threshold)}");
         Console.WriteLine();
-        Console.WriteLine("COMPANY PAIRS (test)");
+        Console.WriteLine("COMPANY PAIRS (test, company-cluster bootstrap)");
         foreach (var row in report.Metrics.Where(r => r.Level == "company").OrderBy(r => r.Dataset).ThenByDescending(r => r.Auc))
-            Console.WriteLine($"  {row.Dataset,-9} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {(double.IsNaN(row.Auc) ? "n/a" : row.Auc.ToString("F3", CultureInfo.InvariantCulture))} [{F(row.AucLow)}, {F(row.AucHigh)}]  AP {F(row.AveragePrecision)}  rho {F(row.SpearmanGrade)}");
+            Console.WriteLine($"  {row.Dataset,-9} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3} clusters/eff-n {row.EffectiveN,4:F0}  AUC {(double.IsNaN(row.Auc) ? "n/a" : row.Auc.ToString("F3", CultureInfo.InvariantCulture))} [{F(row.AucLow)}, {F(row.AucHigh)}]  AP {F(row.AveragePrecision)}  rho {F(row.SpearmanGrade)}");
+        Console.WriteLine();
+        Console.WriteLine("COMPANY-LEVEL POWER (paired cluster bootstrap; MDD = 2.8 * SE)");
+        foreach (var row in report.Power.Where(r => r.Level.StartsWith("company", StringComparison.Ordinal)).OrderBy(r => r.Dataset).ThenBy(r => r.Level).ThenBy(r => r.Contrast))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Level,-13} {row.Contrast,-48} n {row.Pairs,4}  AUC {F(row.AucA)} vs {F(row.AucB)}  diff {F(row.AucDiff)}  SE {F(row.SeDiff)}  MDD {F(row.MinimumDetectableDiff)}");
         Console.WriteLine();
         Console.WriteLine("DUPLICATE SENSITIVITY");
         foreach (var row in report.Duplicates.Where(r => r.DuplicatePairs > 0).OrderBy(r => r.Dataset).ThenBy(r => r.Mechanism))
@@ -288,7 +345,10 @@ public static class Program
 
     private static string ApiKey(string root)
     {
-        var environment = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        // Gemini__ApiKey is the ASP.NET Core configuration form of Gemini:ApiKey
+        // and is how a caller injects a key at run time without persisting it.
+        var environment = Environment.GetEnvironmentVariable("Gemini__ApiKey")
+            ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
         if (!string.IsNullOrEmpty(environment)) return environment;
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var ids = new List<string>();

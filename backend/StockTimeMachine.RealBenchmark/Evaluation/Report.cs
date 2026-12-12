@@ -30,7 +30,26 @@ public sealed record MechanismMetric(
     double Threshold,
     double Precision,
     double Recall,
-    double F1);
+    double F1,
+    // Conservative independent-unit count for clustered inference: distinct
+    // companies contributing to the pairs. It is not a variance-based ESS.
+    int Clusters = 0,
+    double EffectiveN = 0);
+
+// Measured dataset composition, used to explain why the embedding space
+// clusters by company for one source and by event for the other.
+public sealed record CompositionRow(
+    string Dataset,
+    int Articles,
+    int Companies,
+    int SingleArticleCompanies,
+    double MedianArticlesPerCompany,
+    int MaxArticlesPerCompany,
+    int EventTypes,
+    int EventSubtypes,
+    double MeanEventsPerArticle,
+    double MeanTextChars,
+    int DatedArticles);
 
 public sealed record CategoryScore(
     string Mechanism,
@@ -138,4 +157,5 @@ public sealed record BenchmarkReport(
     IReadOnlyList<StressRow> Stress,
     IReadOnlyList<PowerRow> Power,
     IReadOnlyList<IdentityDiagnosticRow> IdentityDiagnostic,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    IReadOnlyList<CompositionRow>? Composition = null);

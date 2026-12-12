@@ -13,7 +13,11 @@ namespace StockTimeMachine.RealBenchmark;
 // (same model and vectors, fewer HTTP requests against the free-tier daily
 // request quota); if the endpoint is rejected the client falls back to
 // embedContent. Every chunk is cached by content hash so reruns and duplicated
-// wire copy cost nothing. No production code is referenced or changed.
+// wire copy cost nothing, and the cache is appended before the next request is
+// made, so a restart never re-spends quota on work that already succeeded.
+// Pacing, Retry-After handling and exponential backoff live in
+// RateLimitPolicy; the spend ceiling lives in CostBudget. No production code
+// is referenced or changed.
 public sealed class GeminiEmbedder : IDisposable
 {
     public const int MaxEmbedChars = 1000;
@@ -27,28 +31,37 @@ public sealed class GeminiEmbedder : IDisposable
     private readonly ConcurrentDictionary<string, float[]> _cache = new(StringComparer.Ordinal);
     private readonly object _cacheLock = new();
     private readonly object _paceLock = new();
+    private readonly RateLimitPolicy _policy;
+    private readonly CostBudget? _budget;
+    private readonly MinuteTokenWindow _window;
+    private readonly DailyRequestBudget _daily;
+    private readonly string _retryLogPath;
+    private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
     private readonly int _batchSize;
-    private readonly bool _waitForQuota;
     private readonly int _maxChunks;
     private long _nextStartTicks;
-    private int _delayMs;
     private long _requests;
     private long _cacheHits;
     private long _chunks;
     private long _tokenMilli;
-    private int _quotaWaits;
+    private int _longHintStreak;
 
     public GeminiEmbedder(
         string apiKey, string model, string cachePath,
-        int delayMs = 500, int maxChunks = 2500, int batchSize = 16, bool waitForQuota = false)
+        RateLimitPolicy? policy = null, int maxChunks = 2500, int batchSize = 16,
+        CostBudget? budget = null)
     {
         _apiKey = apiKey;
         _model = model;
         _cachePath = cachePath;
-        _delayMs = delayMs;
+        _policy = policy ?? new RateLimitPolicy();
         _maxChunks = maxChunks;
         _batchSize = Math.Max(1, batchSize);
-        _waitForQuota = waitForQuota;
+        _budget = budget;
+        var directory = Path.GetDirectoryName(Path.GetFullPath(cachePath))!;
+        _window = new MinuteTokenWindow(_policy.TokensPerMinute);
+        _daily = new DailyRequestBudget(_policy.RequestsPerDay, Path.Combine(directory, "embedding-quota.json"));
+        _retryLogPath = Path.Combine(directory, "embedding-429-log.jsonl");
         LoadCache();
     }
 
@@ -59,6 +72,7 @@ public sealed class GeminiEmbedder : IDisposable
     public double EstimatedTokens => Interlocked.Read(ref _tokenMilli) / 1000.0;
     public double EstimatedUsd => EstimatedTokens / 1_000_000 * UsdPerMillionTokens;
     public int CacheEntries => _cache.Count;
+    public TimeSpan WallTime => DateTimeOffset.UtcNow - _startedAt;
 
     private void LoadCache()
     {
@@ -104,7 +118,7 @@ public sealed class GeminiEmbedder : IDisposable
         var missing = new List<(int Index, string Chunk, string Key)>();
         for (int i = 0; i < chunks.Count; i++)
         {
-            var key = Hash(_model + "\n" + chunks[i]);
+            var key = CacheKey(_model, chunks[i]);
             if (_cache.TryGetValue(key, out var cached))
             {
                 Interlocked.Increment(ref _cacheHits);
@@ -120,11 +134,19 @@ public sealed class GeminiEmbedder : IDisposable
         for (int start = 0; start < missing.Count; start += _batchSize)
         {
             var batch = missing.Skip(start).Take(_batchSize).ToList();
-            var count = Interlocked.Add(ref _chunks, batch.Count);
-            if (count > _maxChunks)
+            // Cap and budget are checked against the planned request, but only
+            // committed after it succeeds, so a failed attempt is not billed
+            // and does not consume the chunk allowance.
+            if (Interlocked.Read(ref _chunks) + batch.Count > _maxChunks)
                 throw new InvalidOperationException($"embedding chunk cap {_maxChunks} exceeded; raise --max-chunks deliberately");
-            Interlocked.Add(ref _tokenMilli, (long)(batch.Sum(x => x.Chunk.Length / 4.0) * 1000));
+            var tokens = batch.Sum(x => x.Chunk.Length / 4.0);
+            if (_budget is not null && _budget.WouldExceed(tokens))
+                throw new CostCapExceededException(
+                    $"cost cap ${_budget.CapUsd:F4} reached: spent ${_budget.SpentUsd:F4}, next batch {tokens:F0} tokens");
             var vectors = await RequestBatchAsync(batch.Select(x => x.Chunk).ToList(), ct);
+            Interlocked.Add(ref _chunks, batch.Count);
+            Interlocked.Add(ref _tokenMilli, (long)(tokens * 1000));
+            _budget?.Charge(tokens);
             for (int i = 0; i < batch.Count; i++)
             {
                 Store(batch[i].Key, vectors[i]);
@@ -136,26 +158,24 @@ public sealed class GeminiEmbedder : IDisposable
 
     private async Task<IReadOnlyList<float[]>> RequestBatchAsync(IReadOnlyList<string> chunks, CancellationToken ct)
     {
-        await PaceAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post,
-            $"{BaseUrl}/{_model}:batchEmbedContents?key={_apiKey}");
-        request.Content = new StringContent(JsonSerializer.Serialize(new
+        var payload = JsonSerializer.Serialize(new
         {
             requests = chunks.Select(chunk => new
             {
                 model = $"models/{_model}",
                 content = new { parts = new[] { new { text = chunk } } },
             }).ToArray(),
-        }), Encoding.UTF8, "application/json");
-        Interlocked.Increment(ref _requests);
-        using var response = await _http.SendAsync(request, ct);
+        });
+        using var response = await SendWithRetryAsync(
+            () => JsonRequest($"{BaseUrl}/{_model}:batchEmbedContents?key={_apiKey}", payload),
+            status => status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound,
+            chunks.Sum(c => c.Length / 4.0), ct);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
         {
             // Batch endpoint unavailable for this model/key: same vectors,
             // one request per chunk.
             return await RequestSinglesAsync(chunks, ct);
         }
-        await EnsureSuccessAsync(response, ct);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         return doc.RootElement.GetProperty("embeddings").EnumerateArray()
             .Select(e => e.GetProperty("values").EnumerateArray().Select(v => v.GetSingle()).ToArray())
@@ -167,17 +187,14 @@ public sealed class GeminiEmbedder : IDisposable
         var vectors = new List<float[]>();
         foreach (var chunk in chunks)
         {
-            await PaceAsync(ct);
-            using var request = new HttpRequestMessage(HttpMethod.Post,
-                $"{BaseUrl}/{_model}:embedContent?key={_apiKey}");
-            request.Content = new StringContent(JsonSerializer.Serialize(new
+            var payload = JsonSerializer.Serialize(new
             {
                 model = $"models/{_model}",
                 content = new { parts = new[] { new { text = chunk } } },
-            }), Encoding.UTF8, "application/json");
-            Interlocked.Increment(ref _requests);
-            using var response = await _http.SendAsync(request, ct);
-            await EnsureSuccessAsync(response, ct);
+            });
+            using var response = await SendWithRetryAsync(
+                () => JsonRequest($"{BaseUrl}/{_model}:embedContent?key={_apiKey}", payload), null,
+                chunk.Length / 4.0, ct);
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
             vectors.Add(doc.RootElement.GetProperty("embedding").GetProperty("values")
                 .EnumerateArray().Select(v => v.GetSingle()).ToArray());
@@ -185,38 +202,121 @@ public sealed class GeminiEmbedder : IDisposable
         return vectors;
     }
 
-    // A 429 is either a short burst limit (retry seconds) or the free-tier
-    // daily cap (retry hours). With --wait-for-quota the client sleeps for the
-    // server-stated delay and continues; otherwise it fails loudly with the
-    // server's own explanation instead of pretending the run completed.
-    private async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken ct)
+    private static HttpRequestMessage JsonRequest(string url, string payload) =>
+        new(HttpMethod.Post, url) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+
+    // One logical request with strict retries. Every attempt passes the quota
+    // gate (pacing, 30k tokens/minute, daily request cap), gets a fresh
+    // HttpRequestMessage, and on a transient failure waits for the retry
+    // ladder. A 429 is never treated as progress: no vector is stored for it.
+    // acceptStatus lets the batch path hand a 400/404 back to its fallback.
+    private async Task<HttpResponseMessage> SendWithRetryAsync(
+        Func<HttpRequestMessage> factory, Func<HttpStatusCode, bool>? acceptStatus,
+        double estimatedTokens, CancellationToken ct)
     {
-        if (response.IsSuccessStatusCode) return;
-        if (response.StatusCode != HttpStatusCode.TooManyRequests)
-            response.EnsureSuccessStatusCode();
-        var body = await response.Content.ReadAsStringAsync(ct);
-        var wait = RetryDelay(body) ?? response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(30);
-        if (!_waitForQuota || _quotaWaits >= 1)
-            throw new InvalidOperationException($"Gemini quota exhausted; retry after {wait}. Server said: {body.Trim()}");
-        if (wait > TimeSpan.FromHours(13))
-            throw new InvalidOperationException($"Gemini quota retry delay {wait} exceeds the 13h cap. Server said: {body.Trim()}");
-        _quotaWaits++;
-        Console.WriteLine($"  quota exhausted: waiting {wait} until {DateTime.UtcNow + wait:u} (server-stated; one wait per run)");
-        await Task.Delay(wait + TimeSpan.FromSeconds(60), ct);
-        await EnsureSuccessAsync(await ResendAsync(response.RequestMessage!, ct), ct);
+        for (int attempt = 1; ; attempt++)
+        {
+            await QuotaGateAsync(estimatedTokens, ct);
+            using var request = factory();
+            Interlocked.Increment(ref _requests);
+            var response = await _http.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode) return response;
+            if (acceptStatus is not null && acceptStatus(response.StatusCode)) return response;
+
+            var body = await response.Content.ReadAsStringAsync(ct);
+            var status = (int)response.StatusCode;
+            var retryable = IsRetryable(response.StatusCode);
+            TimeSpan? serverDelay = null;
+            if (response.Headers.RetryAfter is { } header)
+                serverDelay = ResolveRetryAfter(header.Delta, header.Date, DateTimeOffset.UtcNow);
+            var bodyDelay = RetryDelay(body);
+            if (bodyDelay is { } fromBody && (serverDelay is null || fromBody > serverDelay))
+                serverDelay = fromBody;
+            var delay = _policy.DelayFor(attempt, serverDelay);
+            response.Dispose();
+            if (!retryable)
+                throw new InvalidOperationException($"Gemini request failed with HTTP {status}: {body.Trim()}");
+
+            RetryLog.Append(_retryLogPath, new RetryRecord(
+                DateTimeOffset.UtcNow.ToString("o"), attempt, status,
+                serverDelay?.TotalSeconds ?? 0, delay.TotalSeconds,
+                EstimatedTokens, Requests, RetryLog.ClassifyWindow(serverDelay), Excerpt(body)));
+            _longHintStreak = serverDelay is { } hint && hint >= TimeSpan.FromHours(1) ? _longHintStreak + 1 : 0;
+
+            if (attempt > _policy.MaxRetries)
+                throw new QuotaExhaustedException(
+                    $"Gemini request failed after {attempt} attempts with HTTP {status}; " +
+                    $"next retry in {delay}. Server said: {body.Trim()}");
+            var max = _policy.MaxRetries == int.MaxValue ? "resume" : _policy.MaxRetries.ToString();
+            Console.WriteLine(
+                $"  HTTP {status} (attempt {attempt}, max {max}): waiting {delay.TotalSeconds:F0}s" +
+                (serverDelay is { } requested ? $" (server requested {requested.TotalSeconds:F0}s)" : "") +
+                $", tokens spent {EstimatedTokens:F0}, requests {Requests} ...");
+
+            if (_policy.MaxRetries == int.MaxValue && _longHintStreak >= _policy.AttemptsBeforeDailyWait)
+            {
+                _longHintStreak = 0;
+                await WaitForDailyResetAsync(ct);
+                continue;
+            }
+            await SleepAsync(delay, ct);
+        }
     }
 
-    private async Task<HttpResponseMessage> ResendAsync(HttpRequestMessage original, CancellationToken ct)
+    // Only reached after many consecutive multi-hour 429 hints: at that point
+    // the daily request quota really is exhausted and the 07:59:59Z reset is the
+    // only thing that can unblock the run. Logged loudly, never silent.
+    private async Task WaitForDailyResetAsync(CancellationToken ct)
     {
-        var clone = new HttpRequestMessage(original.Method, original.RequestUri);
-        if (original.Content is not null)
-        {
-            var payload = await original.Content.ReadAsStringAsync(ct);
-            clone.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-        }
-        Interlocked.Increment(ref _requests);
-        return await _http.SendAsync(clone, ct);
+        var now = DateTimeOffset.UtcNow;
+        var reset = new DateTimeOffset(now.Year, now.Month, now.Day, 7, 59, 59, TimeSpan.Zero);
+        if (reset <= now) reset = reset.AddDays(1);
+        var wait = reset - now + TimeSpan.FromSeconds(5);
+        Console.WriteLine(
+            $"  daily request quota appears exhausted after {_policy.AttemptsBeforeDailyWait} multi-hour 429s; " +
+            $"waiting until the 07:59:59Z reset ({reset:u}, {wait.TotalHours:F1}h)");
+        await SleepAsync(wait, ct);
     }
+
+    private static string Excerpt(string body) =>
+        body.Length <= 400 ? body.Trim() : body[..400].Trim();
+
+    private async Task SleepAsync(TimeSpan delay, CancellationToken ct)
+    {
+        var remaining = delay;
+        while (remaining > TimeSpan.Zero)
+        {
+            var slice = remaining < _policy.MaxSleepSlice ? remaining : _policy.MaxSleepSlice;
+            await Task.Delay(slice, ct);
+            remaining -= slice;
+        }
+    }
+
+    // Retry-After can be a delta or an HTTP date; the longer of the two (and of
+    // the body's retryDelay) is the one that must be honoured.
+    public static TimeSpan? ResolveRetryAfter(TimeSpan? delta, DateTimeOffset? date, DateTimeOffset now)
+    {
+        TimeSpan? result = delta;
+        if (date is { } when)
+        {
+            var wait = when - now;
+            if (wait < TimeSpan.Zero) wait = TimeSpan.Zero;
+            if (result is null || wait > result) result = wait;
+        }
+        return result;
+    }
+
+    public static bool IsRetryable(HttpStatusCode status) =>
+        status is HttpStatusCode.TooManyRequests
+            or HttpStatusCode.RequestTimeout
+            or HttpStatusCode.InternalServerError
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
+
+    // Content-addressed cache identity: the model is part of the key so a
+    // different embedding space never reuses a vector.
+    public static string CacheKey(string model, string chunk) => Hash(model + "\n" + chunk);
 
     public static TimeSpan? RetryDelay(string errorBody)
     {
@@ -233,17 +333,36 @@ public sealed class GeminiEmbedder : IDisposable
             + TimeSpan.FromSeconds(seconds.Success ? double.Parse(seconds.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 0);
     }
 
-    private async Task PaceAsync(CancellationToken ct)
+    // Admission control for one request: waits until the request-start spacing,
+    // the 30k tokens/minute window and the daily request budget all allow it,
+    // then reserves all three atomically so retries or concurrent calls cannot
+    // oversubscribe a window.
+    private async Task QuotaGateAsync(double tokens, CancellationToken ct)
     {
-        long waitTicks;
-        lock (_paceLock)
+        while (true)
         {
-            var now = DateTime.UtcNow.Ticks;
-            var start = Math.Max(now, _nextStartTicks);
-            _nextStartTicks = start + TimeSpan.FromMilliseconds(_delayMs).Ticks;
-            waitTicks = start - now;
+            TimeSpan wait;
+            lock (_paceLock)
+            {
+                var now = DateTimeOffset.UtcNow;
+                var nowTicks = now.UtcTicks;
+                var start = Math.Max(nowTicks, _nextStartTicks);
+                var paceWait = TimeSpan.FromTicks(start - nowTicks);
+                var tokenWait = _window.RequiredWait(now + paceWait, tokens);
+                wait = tokenWait > paceWait ? tokenWait : paceWait;
+                if (wait <= TimeSpan.Zero)
+                {
+                    if (!_daily.TryReserve(now))
+                        throw new QuotaExhaustedException(
+                            $"daily request budget {_daily.Cap} exhausted for quota day {_daily.Day}; " +
+                            "wait for the 07:59:59Z reset");
+                    _nextStartTicks = nowTicks + _policy.MinInterval.Ticks;
+                    _window.Commit(now, tokens);
+                    return;
+                }
+            }
+            await SleepAsync(wait < _policy.MaxSleepSlice ? wait : _policy.MaxSleepSlice, ct);
         }
-        if (waitTicks > 0) await Task.Delay(TimeSpan.FromTicks(waitTicks), ct);
     }
 
     private void Store(string key, float[] vector)
