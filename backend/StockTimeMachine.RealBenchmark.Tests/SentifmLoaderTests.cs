@@ -56,6 +56,48 @@ public class SentifmLoaderTests
     }
 
     [Fact]
+    public void Only_is_about_company_names_the_subject()
+    {
+        var directory = NewDirectory();
+        try
+        {
+            // Target and acquirer relations are deal roles, not the subject.
+            Write(directory, "bhp_bid_20-05-2008",
+                "BHP bid for Rio.",
+                string.Join('\n',
+                    "T1\tCompany 0 3\tBHP",
+                    "T2\tCompany 13 16\tRio",
+                    "T3\tMergerAcquisition 4 12\tbid for Rio",
+                    "A1\tMergerAcquisition_MergerAcquisition T3",
+                    "R1\tis_about_target Arg1:T3 Arg2:T2",
+                    "R2\tis_about_acquirer Arg1:T3 Arg2:T1"));
+            Assert.Empty(SentifmLoader.LoadDirectory(directory));
+
+            // With one is_about_company relation the subject is that company,
+            // and target/acquirer relations still do not add events to it.
+            File.WriteAllText(Path.Combine(directory, "bhp_bid_20-05-2008.ann"),
+                string.Join('\n',
+                    "T1\tCompany 0 3\tBHP",
+                    "T2\tCompany 13 16\tRio",
+                    "T3\tMergerAcquisition 4 12\tbid for Rio",
+                    "T4\tTurnover 17 25\trevenue",
+                    "A1\tMergerAcquisition_MergerAcquisition T3",
+                    "A2\tTurnover_Decrease T4",
+                    "R1\tis_about_target Arg1:T3 Arg2:T2",
+                    "R2\tis_about_acquirer Arg1:T3 Arg2:T1",
+                    "R3\tis_about_company Arg1:T4 Arg2:T1"));
+            var article = Assert.Single(SentifmLoader.LoadDirectory(directory));
+            Assert.Equal("BHP", article.Company);
+            var humanEvent = Assert.Single(article.Events);
+            Assert.Equal("Turnover_Decrease", humanEvent.Subtype);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Documents_without_a_company_relation_are_excluded()
     {
         var directory = NewDirectory();

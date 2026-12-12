@@ -132,7 +132,7 @@ public static class Program
                 new("SENTiFM", "SentiFM company-specific economic news event dataset (OSF enu2k), brat annotation files, accessed 2026-12-12",
                     "Not declared (the OSF node license is null); local research use only",
                     "https://osf.io/enu2k/",
-                    "Expert human company, event and event-attribute annotations on English economic news (2004-2014).",
+                    "Expert human company, event and event-attribute annotations on English economic news (2004-2013 in the released files; the paper describes 2004-2014).",
                     sentifmAcquired, sentifm.Count, sentifm.Select(a => a.Company).Distinct().Count(),
                     units.Count(u => u.Dataset == SentifmLoader.DatasetName), sentifm.Count(a => a.Date is not null),
                     "Company is the human is_about_company subject; date comes from the corpus file name; documents without a company relation are excluded."),

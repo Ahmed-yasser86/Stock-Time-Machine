@@ -112,10 +112,15 @@ public static partial class SentifmLoader
             }
         }
 
-        // Count how many human event relations point at each company entity.
+        // Only `is_about_company` names the subject of an event.
+        // `is_about_target` and `is_about_acquirer` name the roles of the other
+        // parties in a deal, so counting them would make an acquired company or
+        // an acquirer look like the article's subject.
+        const string AboutCompany = "is_about_company";
         var companyMentions = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var relation in relations)
         {
+            if (relation.Id != AboutCompany) continue;
             if (!entities.TryGetValue(relation.Arg1, out var eventEntity)) continue;
             if (!entities.TryGetValue(relation.Arg2, out var companyEntity)) continue;
             if (eventEntity.Label == "Company" || companyEntity.Label != "Company") continue;
@@ -132,6 +137,7 @@ public static partial class SentifmLoader
         if (company.Length == 0) return null;
 
         var linkedToPrimary = relations
+            .Where(r => r.Id == AboutCompany)
             .Where(r => r.Arg2 == primaryId && entities.TryGetValue(r.Arg1, out var e) && e.Label != "Company")
             .Select(r => r.Arg1)
             .ToHashSet(StringComparer.Ordinal);
