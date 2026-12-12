@@ -12,7 +12,7 @@ public sealed record BenchmarkOptions(
 // identical conditions. Nothing here reads an embedding to decide a label.
 public static class BenchmarkRunner
 {
-    private static readonly string[] Datasets = { SentiventLoader.DatasetName, EdtLoader.DatasetName };
+    private static readonly string[] Datasets = { SentiventLoader.DatasetName, SentifmLoader.DatasetName, EdtLoader.DatasetName };
 
     public static BenchmarkReport Run(BenchmarkOptions options, Action<string> log)
     {
@@ -76,7 +76,8 @@ public static class BenchmarkRunner
             var datasetPairs = pairs.Where(p => unitById[p.UnitA].Dataset == dataset).ToList();
             foreach (var level in new[] { "unit-company", "unit-time", "unit-company-multi", "unit-time-multi" })
                 foreach (var split in new[] { "test", "all" })
-                    power.AddRange(PowerAnalysis(dataset, level, split, datasetPairs, unitById, unitSets, mechanisms, options));
+                    power.AddRange(PowerAnalysis(dataset, level, split, datasetPairs, unitById, unitSets, mechanisms, options,
+                        fullContrasts: level == "unit-company" && split == "all"));
         }
 
         var unitClustering = UnitClustering(units, unitSets, mechanisms);
@@ -87,6 +88,13 @@ public static class BenchmarkRunner
         var identity = options.IdentityDiagnostic
             ? IdentityDiagnostics(articles, store, mechanisms)
             : new List<IdentityDiagnosticRow>();
+        var jackknife = JackknifeCompany(companyPairs, mechanisms);
+        var sizeControlled = SizeControlledCompany(companyPairs, mechanisms, store);
+        var articleCountStrata = ArticleCountStrata(companyPairs, mechanisms);
+        var labelSensitivity = LabelSensitivity(companyPairs, articleById, mechanisms);
+        var temporal = TemporalAnalysis(companyPairs, mechanisms);
+        var embeddingNoise = EmbeddingNoise(articles, store);
+        var narrativeCategories = NarrativeCategoryAnalysis(companyPairs, articleById, mechanisms);
 
         var splits = SplitInventoryRows(units, pairs, unitById);
         var composition = Composition(articles);
@@ -118,7 +126,14 @@ public static class BenchmarkRunner
             power,
             identity,
             notes,
-            composition);
+            composition,
+            jackknife,
+            sizeControlled,
+            articleCountStrata,
+            labelSensitivity,
+            temporal,
+            embeddingNoise,
+            narrativeCategories);
     }
 
     // Composition that can explain a clustering result before any embedding is
@@ -226,6 +241,8 @@ public static class BenchmarkRunner
                     Polarities = g.SelectMany(u => u.Polarities).Distinct(StringComparer.Ordinal).ToList(),
                     Fold = g.Select(u => u.CompanyFold).GroupBy(f => f).OrderByDescending(x => x.Count()).First().Key,
                     ArticleCount = articleIds.Count,
+                    ArticleIds = articleIds,
+                    MedianYear = MedianYear(g.Select(u => u.TimeBucket).Where(t => t is not null).Select(t => int.Parse(t![..4], System.Globalization.CultureInfo.InvariantCulture)).ToList()),
                 };
             })
             // A one-article company is a single cluster: every pooling
@@ -248,7 +265,8 @@ public static class BenchmarkRunner
                     var polarity = PairSampler.Jaccard(a.Polarities, b.Polarities);
                     var grade = 0.7 * subtype + 0.3 * polarity;
                     pairs.Add(new CompanyPair(dataset, a.Company, b.Company, a.Set, b.Set,
-                        subtype >= 0.5, grade, UnitBuilder.PairSplit(a.Fold, b.Fold)));
+                        subtype >= 0.5, grade, UnitBuilder.PairSplit(a.Fold, b.Fold),
+                        a.ArticleCount, b.ArticleCount, a.ArticleIds, b.ArticleIds, a.MedianYear, b.MedianYear));
                 }
         }
 
@@ -263,7 +281,10 @@ public static class BenchmarkRunner
 
     private sealed record CompanyPair(
         string Dataset, string CompanyA, string CompanyB, NarrativeSet A, NarrativeSet B,
-        bool Positive, double Grade, string Split);
+        bool Positive, double Grade, string Split,
+        int ArticleCountA = 0, int ArticleCountB = 0,
+        IReadOnlyList<string>? ArticleIdsA = null, IReadOnlyList<string>? ArticleIdsB = null,
+        int? MedianYearA = null, int? MedianYearB = null);
 
     private static MechanismMetric MetricFor(
         string mechanism, string dataset, string level, string split, string weighting,
@@ -386,6 +407,13 @@ public static class BenchmarkRunner
         return (precision, recall, f1);
     }
 
+    // Every mechanism compared in paired company-cluster bootstrap. The order
+    // is fixed so the contrast labels do not depend on catalog order.
+    private static readonly string[] PrimaryMechanisms =
+    {
+        "mean-pool", "max-pair", "bidirectional-best-match", "hybrid-refinement", "weighted-jaccard",
+    };
+
     // Paired bootstrap standard error of the AUC difference. With a two-sided
     // 5% test and 80% power the minimum detectable difference is about
     // (1.96 + 0.84) * SE = 2.8 * SE. This is an AUC-only statement; F1 power is
@@ -394,7 +422,7 @@ public static class BenchmarkRunner
         string dataset, string level, string split, IReadOnlyList<GroundTruthPair> pairs,
         IReadOnlyDictionary<string, NarrativeUnit> unitById,
         IReadOnlyDictionary<string, NarrativeSet> unitSets, IReadOnlyList<ISimilarityMechanism> mechanisms,
-        BenchmarkOptions options)
+        BenchmarkOptions options, bool fullContrasts)
     {
         var isTime = level.Contains("time", StringComparison.Ordinal);
         var isMulti = level.EndsWith("multi", StringComparison.Ordinal);
@@ -408,35 +436,17 @@ public static class BenchmarkRunner
         var labels = relevant.Select(p => p.IsPositive).ToList();
         if (relevant.Count < 5 || !labels.Any(l => l) || !labels.Any(l => !l))
             return Array.Empty<PowerRow>();
-        var scores = mechanisms.ToDictionary(
-            m => m.Name,
-            m => relevant.Select(p => Score(m, unitSets[p.UnitA], unitSets[p.UnitB], WeightScheme.Articles)).ToList());
-        var rows = new List<PowerRow>();
-        foreach (var (a, b) in new[] { ("bidirectional-best-match", "mean-pool"), ("bidirectional-best-match", "max-pair") })
-        {
-            var aucA = EvaluationMetrics.RocAuc(scores[a], labels);
-            var aucB = EvaluationMetrics.RocAuc(scores[b], labels);
-            var random = new Random64(options.Seed + 700_000 + UnitBuilder.Seed64(dataset + "|" + level + "|" + split + "|" + a + "|" + b));
-            var diffs = new double[options.BootstrapResamples];
-            var sample = new int[relevant.Count];
-            for (int r = 0; r < diffs.Length; r++)
-            {
-                for (int i = 0; i < sample.Length; i++) sample[i] = random.NextInt(relevant.Count);
-                var sampledLabels = sample.Select(i => labels[i]).ToList();
-                if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) { diffs[r] = double.NaN; continue; }
-                diffs[r] = EvaluationMetrics.RocAuc(sample.Select(i => scores[a][i]).ToList(), sampledLabels)
-                    - EvaluationMetrics.RocAuc(sample.Select(i => scores[b][i]).ToList(), sampledLabels);
-            }
-            var usable = diffs.Where(d => !double.IsNaN(d)).ToList();
-            var mean = usable.Count == 0 ? 0 : usable.Average();
-            // All-zero paired differences carry no variance information; a
-            // zero SE would falsely read as infinite power.
-            var se = usable.Count < 2 || usable.All(d => d == 0)
-                ? double.NaN
-                : Math.Sqrt(usable.Sum(d => (d - mean) * (d - mean)) / (usable.Count - 1));
-            rows.Add(new PowerRow(dataset, level + "-" + split, $"{a}-vs-{b}", relevant.Count, aucA, aucB, aucA - aucB, se, 2.8 * se));
-        }
-        return rows;
+        var names = fullContrasts
+            ? PrimaryMechanisms
+            : new[] { "bidirectional-best-match", "max-pair", "mean-pool" };
+        var scores = names
+            .Select(name => mechanisms.FirstOrDefault(m => m.Name == name))
+            .Where(m => m is not null)
+            .ToDictionary(m => m!.Name, m => relevant.Select(p => Score(m!, unitSets[p.UnitA], unitSets[p.UnitB], WeightScheme.Articles)).ToList());
+        return PairedPower(dataset, level + "-" + split, labels, scores,
+            relevant.Select(p => unitById[p.UnitA].Company).ToList(),
+            relevant.Select(p => unitById[p.UnitB].Company).ToList(),
+            options, 700_000);
     }
 
     private static IReadOnlyList<PowerRow> PowerAnalysisCompany(
@@ -446,35 +456,71 @@ public static class BenchmarkRunner
         var labels = subset.Select(p => p.Positive).ToList();
         if (subset.Count < 5 || !labels.Any(l => l) || !labels.Any(l => !l))
             return Array.Empty<PowerRow>();
-        var scores = mechanisms.ToDictionary(
-            m => m.Name, m => subset.Select(p => Score(m, p.A, p.B, WeightScheme.Articles)).ToList());
-        var rows = new List<PowerRow>();
-        foreach (var (a, b) in new[] { ("bidirectional-best-match", "mean-pool"), ("bidirectional-best-match", "max-pair") })
+        var scores = PrimaryMechanisms
+            .Select(name => mechanisms.FirstOrDefault(m => m.Name == name))
+            .Where(m => m is not null)
+            .ToDictionary(m => m!.Name, m => subset.Select(p => Score(m!, p.A, p.B, WeightScheme.Articles)).ToList());
+        return PairedPower(dataset, label, labels, scores,
+            subset.Select(p => p.CompanyA).ToList(), subset.Select(p => p.CompanyB).ToList(),
+            options, 800_000);
+    }
+
+    // Paired company-cluster bootstrap for every pair of the mechanisms in
+    // `scores`. Each company is resampled once and a pair enters the resample
+    // only when both of its companies are present, so pairs that share a
+    // company are never treated as independent. One draw scores every
+    // mechanism on the same resampled pairs, which keeps the differences paired.
+    private static IReadOnlyList<PowerRow> PairedPower(
+        string dataset, string level, IReadOnlyList<bool> labels,
+        IReadOnlyDictionary<string, List<double>> scores,
+        IReadOnlyList<string> clusterA, IReadOnlyList<string> clusterB,
+        BenchmarkOptions options, int salt)
+    {
+        var names = scores.Keys.OrderBy(n => n, StringComparer.Ordinal).ToList();
+        if (names.Count < 2 || labels.Count < 5) return Array.Empty<PowerRow>();
+        var index = names.Select((n, i) => (n, i)).ToDictionary(t => t.n, t => t.i, StringComparer.Ordinal);
+        var contrasts = new List<(string A, string B, int IA, int IB)>();
+        for (int i = 0; i < names.Count; i++)
+            for (int j = i + 1; j < names.Count; j++)
+                contrasts.Add((names[i], names[j], i, j));
+        var companies = clusterA.Concat(clusterB).Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+        if (companies.Count < 3) return Array.Empty<PowerRow>();
+        var random = new Random64(options.Seed + (ulong)salt + UnitBuilder.Seed64(dataset + "|" + level + "|" + string.Join(",", names)));
+        var diffs = contrasts.Select(_ => new List<double>(options.BootstrapResamples)).ToList();
+        var sample = new string[companies.Count];
+        var aucs = new double[names.Count];
+        for (int r = 0; r < options.BootstrapResamples; r++)
         {
+            for (int i = 0; i < sample.Length; i++) sample[i] = companies[random.NextInt(companies.Count)];
+            var present = sample.ToHashSet(StringComparer.Ordinal);
+            var selected = Enumerable.Range(0, labels.Count)
+                .Where(i => present.Contains(clusterA[i]) && present.Contains(clusterB[i]))
+                .ToList();
+            var sampledLabels = selected.Select(i => labels[i]).ToList();
+            if (!sampledLabels.Any(l => l) || sampledLabels.All(l => l)) continue;
+            for (int k = 0; k < names.Count; k++)
+                aucs[k] = EvaluationMetrics.RocAuc(selected.Select(i => scores[names[k]][i]).ToList(), sampledLabels);
+            for (int c = 0; c < contrasts.Count; c++)
+                diffs[c].Add(aucs[contrasts[c].IA] - aucs[contrasts[c].IB]);
+        }
+        var rows = new List<PowerRow>();
+        for (int c = 0; c < contrasts.Count; c++)
+        {
+            var (a, b, _, _) = contrasts[c];
             var aucA = EvaluationMetrics.RocAuc(scores[a], labels);
             var aucB = EvaluationMetrics.RocAuc(scores[b], labels);
-            var random = new Random64(options.Seed + 800_000 + UnitBuilder.Seed64(dataset + "|" + label + "|" + a + "|" + b));
-            var companies = subset.SelectMany(p => new[] { p.CompanyA, p.CompanyB })
-                .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
-            var usable = new List<double>();
-            var sample = new string[companies.Count];
-            for (int r = 0; r < options.BootstrapResamples; r++)
-            {
-                for (int i = 0; i < sample.Length; i++) sample[i] = companies[random.NextInt(companies.Count)];
-                var present = sample.ToHashSet(StringComparer.Ordinal);
-                var selected = Enumerable.Range(0, subset.Count)
-                    .Where(i => present.Contains(subset[i].CompanyA) && present.Contains(subset[i].CompanyB))
-                    .ToList();
-                var sampledLabels = selected.Select(i => labels[i]).ToList();
-                if (!sampledLabels.Any(l => l) || !sampledLabels.Any(l => !l)) continue;
-                usable.Add(EvaluationMetrics.RocAuc(selected.Select(i => scores[a][i]).ToList(), sampledLabels)
-                    - EvaluationMetrics.RocAuc(selected.Select(i => scores[b][i]).ToList(), sampledLabels));
-            }
-            var mean = usable.Count == 0 ? 0 : usable.Average();
+            var usable = diffs[c];
+            var mean = usable.Count == 0 ? double.NaN : usable.Average();
+            // All-zero paired differences carry no variance information; a
+            // zero SE would falsely read as infinite power.
             var se = usable.Count < 2 || usable.All(d => d == 0)
                 ? double.NaN
                 : Math.Sqrt(usable.Sum(d => (d - mean) * (d - mean)) / (usable.Count - 1));
-            rows.Add(new PowerRow(dataset, label, $"{a}-vs-{b}", subset.Count, aucA, aucB, aucA - aucB, se, 2.8 * se));
+            var low = usable.Count == 0 ? double.NaN : Quantile(usable, 0.025);
+            var high = usable.Count == 0 ? double.NaN : Quantile(usable, 0.975);
+            rows.Add(new PowerRow(dataset, level, $"{a}-vs-{b}", labels.Count, aucA, aucB, aucA - aucB, se, 2.8 * se,
+                low, high, usable.Count > 0 && (low > 0 || high < 0), companies.Count, usable.Count,
+                aucB == 0 ? double.NaN : (aucA - aucB) / aucB));
         }
         return rows;
     }
@@ -769,10 +815,13 @@ public static class BenchmarkRunner
         var notes = new List<string>
         {
             "SENTiVENT (GillesJacobs/sentivent, CC-BY-4.0): 288 expert-annotated documents about 30 S&P 500 companies, 18 event types / 42 subtypes, document-level event and implicit-sentiment annotations. Company is recovered from the stable id prefix; no ticker column is released.",
+            "SENTiFM (SentiFM company-specific economic news event dataset, OSF node enu2k, Jacobs et al. ECONLP 2018): 497 English economic-news documents with expert human company, event and event-attribute (brat) annotations, 2004-2014. Company is the human is_about_company subject. Dates come from the corpus file names, not from human annotations. The OSF node declares no license, so it is used locally for research only and not redistributed.",
             "EDT (Trade the Event, ACL 2021 Findings; HF mirror agungpambudi/corporate-event-detection): token-level human event annotations, 11 event types. The HF card declares no license; the original GitHub repository also has none, so it is used locally for research only and not redistributed.",
             "FNSPID (Zdong104/FNSPID -> FNSPID_Financial_News_Dataset, data on HF Zihan1004/FNSPID): investigated but not acquired. It is 15.7M news records and 29.7M prices (multi-GB), its sentiment is automatically produced, and it carries no human narrative annotation, so it cannot ground narrative-similarity labels. Disk budget is ~0.7 GB.",
             "SENTiVENT has no publication-date field in the released unified view (raw XMI metadata carries no date either); dates are extracted from article text when present. Time-disjoint evaluation is therefore reported for EDT, and company-disjoint evaluation for both. A pair is assigned to a fold only when both units belong to that fold; cross-fold pairs are excluded.",
             "EDT ticker and date are derived from article text by explicit regexes (exchange-qualified ticker; dateline date). They are metadata, not human labels. Multi-company releases use the first ticker. Unmapped documents are excluded from units.",
+            "EDT company-level rows are descriptive only, never company-level evidence: the sampled EDT companies almost all have a single article, so every pooling mechanism collapses to plain cosine there. EDT contributes event-level (unit) evidence only.",
+            "The company-level contrast is the SENTiVENT and SENTiFM comparison. SENTiFM has many articles per company across 2004-2014 but its aggregate subtype Jaccard label is sparse (few positive company pairs); the label-sensitivity table is reported alongside it so a ranking is not read from a single threshold.",
             $"Text-embedded articles: {articles.Count}; narrative units: {units.Count}; sampled pairs: {pairs.Count}; company pairs: {companyPairs.Count}.",
             "Pair labels: duplicate = text 5-gram Jaccard >= 0.8 or exact normalized text; identical = same company and same human subtype+polarity set; equivalent = same human subtype+polarity set across companies; partial = subtype Jaccard >= 0.5; related-distinct = shared event type only; unrelated = no shared event type.",
             "Primary binary positive = identical/equivalent/partial; related-distinct and unrelated are negative. Duplicates and split-half identity are reported separately so the benchmark cannot be won by duplicate inflation.",
@@ -787,5 +836,321 @@ public static class BenchmarkRunner
         if (sorted.Count == 0) return double.NaN;
         var middle = sorted.Count / 2;
         return sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
+    private static int? MedianYear(IReadOnlyList<int> years)
+    {
+        if (years.Count == 0) return null;
+        var sorted = years.OrderBy(y => y).ToList();
+        return sorted[sorted.Count / 2];
+    }
+
+    // Leave-one-company-out influence: how much each company moves a paired AUC
+    // contrast. A contrast that only exists because of one company is not
+    // generalisation evidence, however large its bootstrap interval is.
+    private static IReadOnlyList<JackknifeRow> JackknifeCompany(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<JackknifeRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            var labels = list.Select(p => p.Positive).ToList();
+            if (list.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+            var scores = names.ToDictionary(n => n,
+                n => list.Select(p => Score(mechanisms.First(m => m.Name == n), p.A, p.B, WeightScheme.Articles)).ToList());
+            var companies = list.SelectMany(p => new[] { p.CompanyA, p.CompanyB })
+                .Distinct(StringComparer.Ordinal).OrderBy(c => c, StringComparer.Ordinal).ToList();
+            for (int i = 0; i < names.Count; i++)
+                for (int j = i + 1; j < names.Count; j++)
+                {
+                    var (a, b) = (names[i], names[j]);
+                    var full = EvaluationMetrics.RocAuc(scores[a], labels) - EvaluationMetrics.RocAuc(scores[b], labels);
+                    var diffs = new List<(string Company, double Diff)>();
+                    foreach (var company in companies)
+                    {
+                        var keep = Enumerable.Range(0, list.Count)
+                            .Where(k => list[k].CompanyA != company && list[k].CompanyB != company).ToList();
+                        var keptLabels = keep.Select(k => labels[k]).ToList();
+                        if (!keptLabels.Any(l => l) || keptLabels.All(l => l)) continue;
+                        var d = EvaluationMetrics.RocAuc(keep.Select(k => scores[a][k]).ToList(), keptLabels)
+                            - EvaluationMetrics.RocAuc(keep.Select(k => scores[b][k]).ToList(), keptLabels);
+                        diffs.Add((company, d));
+                    }
+                    if (diffs.Count == 0) continue;
+                    var most = diffs.OrderByDescending(d => Math.Abs(d.Diff - full)).First();
+                    rows.Add(new JackknifeRow(dataset, "company-all", $"{a}-vs-{b}", companies.Count,
+                        full, diffs.Min(d => d.Diff), diffs.Max(d => d.Diff),
+                        diffs.Count(d => Math.Sign(d.Diff) != Math.Sign(full)), most.Company, most.Diff));
+                }
+        }
+        return rows;
+    }
+
+    // Cap both companies at `cap` articles, repeat with different deterministic
+    // subsamples, and average the AUC. This separates a mechanism's real
+    // ranking advantage from an advantage that only comes from one side
+    // dominating the set size.
+    private static IReadOnlyList<SizeControlledRow> SizeControlledCompany(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms,
+        ArticleEmbeddingStore store)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<SizeControlledRow>();
+        const int repeats = 20;
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            var labels = list.Select(p => p.Positive).ToList();
+            if (list.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+            foreach (var cap in new[] { 2, 3, 5, 10 })
+            {
+                var perMechanism = names.ToDictionary(n => n, _ => new List<double>());
+                for (int repeat = 0; repeat < repeats; repeat++)
+                {
+                    var sets = list.Select(p =>
+                    {
+                        var a = SetBuilder.Build(p.CompanyA + "#cap", Cap(p.ArticleIdsA, cap, repeat, p.CompanyA), store);
+                        var b = SetBuilder.Build(p.CompanyB + "#cap", Cap(p.ArticleIdsB, cap, repeat, p.CompanyB), store);
+                        return (A: a, B: b);
+                    }).ToList();
+                    foreach (var name in names)
+                    {
+                        var mechanism = mechanisms.First(m => m.Name == name);
+                        var scores = sets.Select(s => Score(mechanism, s.A, s.B, WeightScheme.Articles)).ToList();
+                        perMechanism[name].Add(EvaluationMetrics.RocAuc(scores, labels));
+                    }
+                }
+                var bbm = perMechanism.TryGetValue("bidirectional-best-match", out var bbmValues) && bbmValues.Count > 0
+                    ? bbmValues.Average() : double.NaN;
+                foreach (var name in names)
+                {
+                    var values = perMechanism[name];
+                    var mean = values.Average();
+                    var sd = values.Count < 2 ? double.NaN : Math.Sqrt(values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1));
+                    rows.Add(new SizeControlledRow(dataset, cap, name, list.Count, mean, sd, mean - bbm));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static IReadOnlyList<string> Cap(
+        IReadOnlyList<string>? ids, int cap, int repeat, string company)
+    {
+        if (ids is null) return Array.Empty<string>();
+        return ids
+            .OrderBy(id => UnitBuilder.Hash8($"{repeat}|{company}|{id}"), StringComparer.Ordinal)
+            .Take(cap)
+            .ToList();
+    }
+
+    private static IReadOnlyList<ArticleCountStratumRow> ArticleCountStrata(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<ArticleCountStratumRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            foreach (var group in list.GroupBy(p => Stratum(p.ArticleCountA, p.ArticleCountB)))
+            {
+                var labels = group.Select(p => p.Positive).ToList();
+                if (labels.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+                foreach (var name in names)
+                {
+                    var mechanism = mechanisms.First(m => m.Name == name);
+                    var scores = group.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList();
+                    rows.Add(new ArticleCountStratumRow(dataset, group.Key, name, group.Count(), labels.Count(l => l),
+                        EvaluationMetrics.RocAuc(scores, labels),
+                        group.Average(p => Math.Min(p.ArticleCountA, p.ArticleCountB)),
+                        group.Average(p => Math.Max(p.ArticleCountA, p.ArticleCountB))));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static string Stratum(int a, int b)
+    {
+        var low = Math.Max(1, Math.Min(a, b));
+        var high = Math.Max(a, b);
+        var ratio = high / (double)low;
+        return ratio <= 1.5 ? "balanced" : ratio <= 3 ? "moderate" : "unequal";
+    }
+
+    // Alternative company-level label definitions. The primary definition is
+    // the pre-existing subtype Jaccard >= 0.5; the others show whether the
+    // mechanism ranking depends on that one threshold.
+    private static IReadOnlyList<LabelSensitivityRow> LabelSensitivity(
+        IReadOnlyList<CompanyPair> companyPairs,
+        IReadOnlyDictionary<string, BenchArticle> articleById,
+        IReadOnlyList<ISimilarityMechanism> mechanisms)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<LabelSensitivityRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            if (list.Count < 5) continue;
+            var definitions = new List<(string Name, Func<CompanyPair, bool> Positive)>
+            {
+                ("subtype-jaccard-0.5", p => p.Positive),
+                ("subtype-jaccard-0.7", p => PairSampler.Jaccard(Subtypes(p, articleById, true), Subtypes(p, articleById, false)) >= 0.7),
+                ("type-overlap", p => PairSampler.Jaccard(Types(p, articleById, true), Types(p, articleById, false)) > 0),
+                ("article-match-0.5", p => HasArticleMatch(p, articleById, 0.5)),
+                ("grade-0.6", p => p.Grade >= 0.6),
+            };
+            foreach (var (definition, positive) in definitions)
+            {
+                var labels = list.Select(positive).ToList();
+                if (!labels.Any(l => l) || labels.All(l => l)) continue;
+                var scored = names.Select(n =>
+                {
+                    var mechanism = mechanisms.First(m => m.Name == n);
+                    var scores = list.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList();
+                    return (Name: n, Auc: EvaluationMetrics.RocAuc(scores, labels));
+                }).OrderByDescending(x => x.Auc).ToList();
+                for (int rank = 0; rank < scored.Count; rank++)
+                    rows.Add(new LabelSensitivityRow(dataset, definition, scored[rank].Name, list.Count,
+                        labels.Count(l => l), scored[rank].Auc, rank + 1));
+            }
+        }
+        return rows;
+    }
+
+    private static IReadOnlyList<string> Subtypes(CompanyPair pair, IReadOnlyDictionary<string, BenchArticle> articleById, bool first) =>
+        (first ? pair.ArticleIdsA : pair.ArticleIdsB)!
+            .Where(articleById.ContainsKey)
+            .SelectMany(id => articleById[id].Subtypes)
+            .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal).ToList();
+
+    private static IReadOnlyList<string> Types(CompanyPair pair, IReadOnlyDictionary<string, BenchArticle> articleById, bool first) =>
+        (first ? pair.ArticleIdsA : pair.ArticleIdsB)!
+            .Where(articleById.ContainsKey)
+            .SelectMany(id => articleById[id].Types)
+            .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal).ToList();
+
+    private static bool HasArticleMatch(
+        CompanyPair pair, IReadOnlyDictionary<string, BenchArticle> articleById, double threshold)
+    {
+        var a = pair.ArticleIdsA!.Where(articleById.ContainsKey).Select(id => articleById[id]).ToList();
+        var b = pair.ArticleIdsB!.Where(articleById.ContainsKey).Select(id => articleById[id]).ToList();
+        foreach (var x in a)
+            foreach (var y in b)
+                if (PairSampler.Jaccard(x.Subtypes, y.Subtypes) >= threshold) return true;
+        return false;
+    }
+
+    // Pairs grouped by the distance between the two companies' median article
+    // years. A mechanism that only works when the two narratives are
+    // contemporaneous is not a general narrative matcher.
+    private static IReadOnlyList<TemporalRow> TemporalAnalysis(
+        IReadOnlyList<CompanyPair> companyPairs, IReadOnlyList<ISimilarityMechanism> mechanisms)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<TemporalRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            foreach (var group in list.GroupBy(p => TemporalBucket(p.MedianYearA, p.MedianYearB)))
+            {
+                var labels = group.Select(p => p.Positive).ToList();
+                foreach (var name in names)
+                {
+                    var mechanism = mechanisms.First(m => m.Name == name);
+                    var scores = group.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList();
+                    rows.Add(new TemporalRow(dataset, group.Key, name, group.Count(), labels.Count(l => l),
+                        labels.Any(l => l) && labels.Any(l => !l) ? EvaluationMetrics.RocAuc(scores, labels) : double.NaN,
+                        scores.Average()));
+                }
+            }
+        }
+        return rows;
+    }
+
+    // Generalisation across narrative categories: pairs whose companies share
+    // no event type, some event type, or most of their event-type vocabulary.
+    // The binary label stays the subtype-overlap definition, so this measures
+    // where each mechanism works, not what the label is.
+    private static IReadOnlyList<NarrativeCategoryRow> NarrativeCategoryAnalysis(
+        IReadOnlyList<CompanyPair> companyPairs,
+        IReadOnlyDictionary<string, BenchArticle> articleById,
+        IReadOnlyList<ISimilarityMechanism> mechanisms)
+    {
+        var names = PrimaryMechanisms.Where(n => mechanisms.Any(m => m.Name == n)).ToList();
+        var rows = new List<NarrativeCategoryRow>();
+        foreach (var dataset in Datasets)
+        {
+            var list = companyPairs.Where(p => p.Dataset == dataset).ToList();
+            foreach (var group in list.GroupBy(p =>
+                     {
+                         var jaccard = PairSampler.Jaccard(Types(p, articleById, true), Types(p, articleById, false));
+                         return jaccard == 0 ? "no-shared-type" : jaccard <= 0.5 ? "partial-type" : "shared-type";
+                     }))
+            {
+                var labels = group.Select(p => p.Positive).ToList();
+                if (labels.Count < 5 || !labels.Any(l => l) || labels.All(l => l)) continue;
+                foreach (var name in names)
+                {
+                    var mechanism = mechanisms.First(m => m.Name == name);
+                    var scores = group.Select(p => Score(mechanism, p.A, p.B, WeightScheme.Articles)).ToList();
+                    rows.Add(new NarrativeCategoryRow(dataset, group.Key, name, group.Count(),
+                        labels.Count(l => l), EvaluationMetrics.RocAuc(scores, labels)));
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static string TemporalBucket(int? a, int? b)
+    {
+        if (a is null || b is null) return "unknown";
+        var distance = Math.Abs(a.Value - b.Value);
+        return distance == 0 ? "same-year" : distance <= 2 ? "1-2y" : distance <= 5 ? "3-5y" : "6y+";
+    }
+
+    // Identical text should embed identically. The spread of cosines inside
+    // duplicate groups is the measured noise floor of the embedding pipeline,
+    // so mechanism differences smaller than it are not interpretable.
+    private static IReadOnlyList<EmbeddingNoiseRow> EmbeddingNoise(
+        IReadOnlyList<BenchArticle> articles, ArticleEmbeddingStore store)
+    {
+        var byId = articles.ToDictionary(a => a.Id, StringComparer.Ordinal);
+        var duplicates = DuplicateIndex.Build(articles);
+        var rows = new List<EmbeddingNoiseRow>();
+        foreach (var dataset in Datasets)
+        {
+            var cosines = new List<double>();
+            var groups = 0;
+            foreach (var group in duplicates.Groups.Where(g => g.Count() > 1))
+            {
+                var ids = group.Where(store.Contains)
+                    .Where(id => byId[id].Dataset == dataset)
+                    .OrderBy(id => id, StringComparer.Ordinal).ToList();
+                if (ids.Count < 2) continue;
+                groups++;
+                for (int i = 0; i < ids.Count; i++)
+                    for (int j = i + 1; j < ids.Count; j++)
+                        cosines.Add(Cosine(store[ids[i]], store[ids[j]]));
+            }
+            if (cosines.Count == 0) continue;
+            rows.Add(new EmbeddingNoiseRow(dataset, groups, cosines.Count, cosines.Average(), cosines.Min()));
+        }
+        return rows;
+    }
+
+    private static double Cosine(float[] a, float[] b)
+    {
+        double dot = 0, na = 0, nb = 0;
+        int n = Math.Min(a.Length, b.Length);
+        for (int i = 0; i < n; i++)
+        {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        return na <= 0 || nb <= 0 ? double.NaN : dot / (Math.Sqrt(na) * Math.Sqrt(nb));
     }
 }

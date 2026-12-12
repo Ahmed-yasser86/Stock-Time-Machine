@@ -85,6 +85,11 @@ public static class Program
     {
         var raw = Path.Combine(artifacts, "raw");
         var sentivent = SentiventLoader.LoadDirectory(Path.Combine(raw, "sentivent_unified_document"));
+        var sentifmDirectory = Path.Combine(raw, "sentifm", "bratannotationfiles");
+        var sentifm = SentifmLoader.LoadDirectory(sentifmDirectory);
+        var sentifmAcquired = Directory.Exists(sentifmDirectory)
+            ? Directory.EnumerateFiles(sentifmDirectory, "*.txt").Count()
+            : 0;
         var edtAll = new List<BenchArticle>();
         foreach (var file in new[] { "train.txt", "dev.txt" })
         {
@@ -102,7 +107,7 @@ public static class Program
             .OrderBy(a => a.Id, StringComparer.Ordinal)
             .ToList();
 
-        var articles = sentivent.Concat(edt).OrderBy(a => a.Id, StringComparer.Ordinal).ToList();
+        var articles = sentivent.Concat(sentifm).Concat(edt).OrderBy(a => a.Id, StringComparer.Ordinal).ToList();
         var duplicates = DuplicateIndex.Build(articles);
         var duplicateGroups = duplicates.Groups.Where(g => g.Count() > 1).ToList();
         Console.WriteLine($"text duplicate groups: {duplicateGroups.Count} covering {duplicateGroups.Sum(g => g.Count())} articles");
@@ -124,6 +129,13 @@ public static class Program
                     sentivent.Count, sentivent.Count, sentivent.Select(a => a.Company).Distinct().Count(),
                     units.Count(u => u.Dataset == SentiventLoader.DatasetName), sentivent.Count(a => a.Date is not null),
                     "No publication date in the released view; time-disjoint evaluation not possible for this source."),
+                new("SENTiFM", "SentiFM company-specific economic news event dataset (OSF enu2k), brat annotation files, accessed 2026-12-12",
+                    "Not declared (the OSF node license is null); local research use only",
+                    "https://osf.io/enu2k/",
+                    "Expert human company, event and event-attribute annotations on English economic news (2004-2014).",
+                    sentifmAcquired, sentifm.Count, sentifm.Select(a => a.Company).Distinct().Count(),
+                    units.Count(u => u.Dataset == SentifmLoader.DatasetName), sentifm.Count(a => a.Date is not null),
+                    "Company is the human is_about_company subject; date comes from the corpus file name; documents without a company relation are excluded."),
                 new("EDT", "Trade the Event (ACL 2021 Findings), HF mirror agungpambudi/corporate-event-detection, accessed 2026-12-11",
                     "Not declared (no LICENSE in the original repository or HF card); local research use only",
                     "https://huggingface.co/datasets/agungpambudi/corporate-event-detection",
@@ -140,6 +152,7 @@ public static class Program
 
         Persistence.WriteJson(Path.Combine(artifacts, "manifest.json"), manifest);
         Console.WriteLine($"SENTiVENT: {sentivent.Count} articles, {sentivent.Select(a => a.Company).Distinct().Count()} companies, {sentivent.Count(a => a.Date is not null)} dated");
+        Console.WriteLine($"SENTiFM: {sentifmAcquired} documents acquired, {sentifm.Count} with a company subject, {sentifm.Select(a => a.Company).Distinct().Count()} companies, {sentifm.Count(a => a.Date is not null)} dated");
         Console.WriteLine($"EDT: {edtAll.Count} documents acquired, {mapped.Count} ticker-mapped, {edt.Count} sampled, {edt.Count(a => a.Date is not null)} dated");
         Console.WriteLine($"units: {units.Count}  pairs: {pairs.Count}");
         foreach (var group in pairs.GroupBy(p => p.Category).OrderBy(g => g.Key))
@@ -231,7 +244,15 @@ public static class Program
         var missing = articles
             .Where(a => !store.Contains(a.Id))
             .Where(a => onlyDataset.Length == 0 || a.Dataset == onlyDataset)
-            .OrderBy(a => a.Dataset == SentiventLoader.DatasetName ? 0 : 1)
+            // Company-level sources first (SENTiVENT, then SENTiFM), the
+            // event-level EDT sample last, so a quota stop leaves the
+            // company-level comparison complete.
+            .OrderBy(a => a.Dataset switch
+            {
+                var d when d == SentiventLoader.DatasetName => 0,
+                var d when d == SentifmLoader.DatasetName => 1,
+                _ => 2,
+            })
             .ThenByDescending(a => companyCount[a.Dataset + "|" + a.Company])
             .ThenBy(a => a.Id, StringComparer.Ordinal)
             .ToList();
@@ -322,10 +343,6 @@ public static class Program
         foreach (var row in report.Metrics.Where(r => r.Level == "company").OrderBy(r => r.Dataset).ThenByDescending(r => r.Auc))
             Console.WriteLine($"  {row.Dataset,-9} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3} clusters/eff-n {row.EffectiveN,4:F0}  AUC {(double.IsNaN(row.Auc) ? "n/a" : row.Auc.ToString("F3", CultureInfo.InvariantCulture))} [{F(row.AucLow)}, {F(row.AucHigh)}]  AP {F(row.AveragePrecision)}  rho {F(row.SpearmanGrade)}");
         Console.WriteLine();
-        Console.WriteLine("COMPANY-LEVEL POWER (paired cluster bootstrap; MDD = 2.8 * SE)");
-        foreach (var row in report.Power.Where(r => r.Level.StartsWith("company", StringComparison.Ordinal)).OrderBy(r => r.Dataset).ThenBy(r => r.Level).ThenBy(r => r.Contrast))
-            Console.WriteLine($"  {row.Dataset,-9} {row.Level,-13} {row.Contrast,-48} n {row.Pairs,4}  AUC {F(row.AucA)} vs {F(row.AucB)}  diff {F(row.AucDiff)}  SE {F(row.SeDiff)}  MDD {F(row.MinimumDetectableDiff)}");
-        Console.WriteLine();
         Console.WriteLine("DUPLICATE SENSITIVITY");
         foreach (var row in report.Duplicates.Where(r => r.DuplicatePairs > 0).OrderBy(r => r.Dataset).ThenBy(r => r.Mechanism))
             Console.WriteLine($"  {row.Dataset,-9} {row.Mechanism,-26} dup {row.DuplicatePairs,3}  AUC all {F(row.AucAll)} without {F(row.AucWithoutDuplicates)} delta {F(row.Delta)}  dup score {F(row.MeanDuplicateScore)} vs equiv {F(row.MeanEquivalentNonDuplicateScore)}");
@@ -333,6 +350,46 @@ public static class Program
         Console.WriteLine("SQRT VS ARTICLE WEIGHTING (BBM)");
         foreach (var row in report.Weighting)
             Console.WriteLine($"  {row.Dataset,-9} rho {F(row.SpearmanArticlesVsSqrt)}  AUC articles {F(row.AucArticles)} sqrt {F(row.AucSqrt)} delta {F(row.DeltaAuc)}");
+        Console.WriteLine();
+        Console.WriteLine("PAIRED CONTRASTS (company-cluster bootstrap; * = 95% interval excludes 0)");
+        foreach (var row in report.Power
+                     .Where(r => r.Level.StartsWith("company", StringComparison.Ordinal))
+                     .OrderBy(r => r.Dataset).ThenBy(r => r.Level).ThenBy(r => r.Contrast))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Level,-13} {row.Contrast,-50} n {row.Pairs,4}  {F(row.AucA)} vs {F(row.AucB)}  diff {F(row.AucDiff)} [{F(row.AucDiffLow)}, {F(row.AucDiffHigh)}]{(row.Significant ? " *" : "  ")}  rel {(double.IsNaN(row.RelativeDiff) ? "n/a" : row.RelativeDiff.ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture))}  SE {F(row.SeDiff)}  MDD {F(row.MinimumDetectableDiff)}  res {row.Resamples}");
+        Console.WriteLine();
+        Console.WriteLine("UNIT-LEVEL PAIRED CONTRASTS (unit-company-all, company-cluster bootstrap; * = 95% interval excludes 0)");
+        foreach (var row in report.Power
+                     .Where(r => r.Level == "unit-company-all")
+                     .OrderBy(r => r.Dataset).ThenBy(r => r.Contrast))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Contrast,-50} n {row.Pairs,4}  {F(row.AucA)} vs {F(row.AucB)}  diff {F(row.AucDiff)} [{F(row.AucDiffLow)}, {F(row.AucDiffHigh)}]{(row.Significant ? " *" : "  ")}  SE {F(row.SeDiff)}");
+        Console.WriteLine();
+        Console.WriteLine("JACKKNIFE BY COMPANY (contrast after removing every pair touching one company)");
+        foreach (var row in report.Jackknife ?? Array.Empty<JackknifeRow>())
+            Console.WriteLine($"  {row.Dataset,-9} {row.Contrast,-50} full {F(row.FullDiff)}  range [{F(row.MinDiff)}, {F(row.MaxDiff)}]  sign flips {row.SignFlips}/{row.Companies}  most {row.MostInfluentialCompany} {F(row.MostInfluentialDiff)}");
+        Console.WriteLine();
+        Console.WriteLine("SIZE-CONTROLLED COMPANY PAIRS (average AUC over 20 capped subsamples)");
+        foreach (var row in (report.SizeControlled ?? Array.Empty<SizeControlledRow>()).OrderBy(r => r.Dataset).ThenBy(r => r.Cap).ThenByDescending(r => r.MeanAuc))
+            Console.WriteLine($"  {row.Dataset,-9} cap {row.Cap,2} {row.Mechanism,-26} AUC {F(row.MeanAuc)} sd {F(row.SdAuc)}  vs BBM {F(row.DeltaVsBbm)}");
+        Console.WriteLine();
+        Console.WriteLine("ARTICLE-COUNT STRATA (company pairs by size ratio)");
+        foreach (var row in (report.ArticleCountStrata ?? Array.Empty<ArticleCountStratumRow>()).OrderBy(r => r.Dataset).ThenBy(r => r.Stratum).ThenByDescending(r => r.Auc))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Stratum,-9} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {F(row.Auc)}  articles {row.MeanMinArticles:F1}-{row.MeanMaxArticles:F1}");
+        Console.WriteLine();
+        Console.WriteLine("LABEL SENSITIVITY (company-level AUC under alternative human-label definitions)");
+        foreach (var row in (report.LabelSensitivity ?? Array.Empty<LabelSensitivityRow>()).OrderBy(r => r.Dataset).ThenBy(r => r.Definition).ThenBy(r => r.Rank))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Definition,-20} #{row.Rank} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {F(row.Auc)}");
+        Console.WriteLine();
+        Console.WriteLine("NARRATIVE CATEGORY (company pairs by event-type vocabulary overlap)");
+        foreach (var row in (report.NarrativeCategories ?? Array.Empty<NarrativeCategoryRow>()).OrderBy(r => r.Dataset).ThenBy(r => r.Category).ThenByDescending(r => r.Auc))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Category,-16} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {F(row.Auc)}");
+        Console.WriteLine();
+        Console.WriteLine("TEMPORAL DISTANCE (dated company pairs; median-year distance)");
+        foreach (var row in (report.Temporal ?? Array.Empty<TemporalRow>()).OrderBy(r => r.Dataset).ThenBy(r => r.Bucket).ThenByDescending(r => r.Auc))
+            Console.WriteLine($"  {row.Dataset,-9} {row.Bucket,-10} {row.Mechanism,-26} n {row.Pairs,4} pos {row.Positives,3}  AUC {F(row.Auc)}  mean score {F(row.MeanScore)}");
+        Console.WriteLine();
+        Console.WriteLine("EMBEDDING NOISE (cosine of duplicate texts; a difference below the spread is not interpretable)");
+        foreach (var row in report.EmbeddingNoise ?? Array.Empty<EmbeddingNoiseRow>())
+            Console.WriteLine($"  {row.Dataset,-9} duplicate groups {row.DuplicateGroups} comparisons {row.Comparisons}  mean cosine {F(row.MeanCosine)}  min {F(row.MinCosine)}");
         Console.WriteLine();
         Console.WriteLine("IDENTITY DIAGNOSTIC (half-company, expected to saturate)");
         foreach (var row in report.IdentityDiagnostic.OrderBy(r => r.Dataset).ThenBy(r => r.Mechanism))

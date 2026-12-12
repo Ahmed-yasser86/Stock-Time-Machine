@@ -25,7 +25,20 @@ public class DeterminismTests
             Assert.Equal(Serialize(first.Power), Serialize(second.Power));
             Assert.Equal(Serialize(first.Stress), Serialize(second.Stress));
             Assert.Equal(Serialize(first.IdentityDiagnostic), Serialize(second.IdentityDiagnostic));
+            Assert.Equal(Serialize(first.Jackknife), Serialize(second.Jackknife));
+            Assert.Equal(Serialize(first.SizeControlled), Serialize(second.SizeControlled));
+            Assert.Equal(Serialize(first.LabelSensitivity), Serialize(second.LabelSensitivity));
+            Assert.Equal(Serialize(first.Temporal), Serialize(second.Temporal));
             Assert.NotEmpty(first.Power);
+            // Every primary mechanism pair is contrasted, not just BBM against
+            // the two baselines, and the significance flag must agree with the
+            // reported paired interval.
+            Assert.Contains(first.Power, r => r.Contrast == "bidirectional-best-match-vs-hybrid-refinement");
+            Assert.All(first.Power.Where(r => !double.IsNaN(r.AucDiffLow)),
+                r => Assert.Equal(r.AucDiffLow > 0 || r.AucDiffHigh < 0, r.Significant));
+            Assert.All(first.Power.Where(r => !double.IsNaN(r.AucDiffLow)),
+                r => Assert.InRange(r.AucDiff, r.AucDiffLow, r.AucDiffHigh));
+            Assert.Contains(first.Power, r => r.Clusters >= 3 && r.Resamples > 0);
         }
         finally
         {
