@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="362" viewBox="0 0 820 362" role="img" aria-labelledby="t d">
+<title id="t">Average-linkage clustering at 0.75: adjusted Rand index by fixture</title>
+<desc id="d">ARI against declared fixture truth. A is degenerate (one true cluster), so its 0.000 is not a quality score.</desc>
+<rect width="820" height="362" fill="#ffffff"/>
+<text x="270" y="26" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#1f2430" text-anchor="start" font-weight="600">Average-linkage clustering at 0.75: adjusted Rand index by fixture</text>
+<text x="270" y="44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#5b6472" text-anchor="start" font-weight="normal">ARI against declared fixture truth. A is degenerate (one true cluster), so its 0.000 is not a quality score.</text>
+<line x1="270.0" y1="58" x2="270.0" y2="322" stroke="#d8dde5"/>
+<text x="270.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.00</text>
+<line x1="372.0" y1="58" x2="372.0" y2="322" stroke="#d8dde5"/>
+<text x="372.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.21</text>
+<line x1="474.0" y1="58" x2="474.0" y2="322" stroke="#d8dde5"/>
+<text x="474.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.42</text>
+<line x1="576.0" y1="58" x2="576.0" y2="322" stroke="#d8dde5"/>
+<text x="576.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.63</text>
+<line x1="678.0" y1="58" x2="678.0" y2="322" stroke="#d8dde5"/>
+<text x="678.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.84</text>
+<line x1="780.0" y1="58" x2="780.0" y2="322" stroke="#d8dde5"/>
+<text x="780.0" y="344" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">1.05</text>
+<text x="258" y="79" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">A - one narrative</text>
+<rect x="270.0" y="66" width="0.0" height="16" rx="2" fill="#4338ca"/>
+<text x="276.0" y="79" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.000</text>
+<text x="258" y="107" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.65</text>
+<rect x="270.0" y="94" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="107" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="135" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.75</text>
+<rect x="270.0" y="122" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="135" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="163" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.80</text>
+<rect x="270.0" y="150" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="163" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="191" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.85</text>
+<rect x="270.0" y="178" width="269.1" height="16" rx="2" fill="#4338ca"/>
+<text x="545.0857142857143" y="191" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.554</text>
+<text x="258" y="219" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - vol 3</text>
+<rect x="270.0" y="206" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="219" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="247" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - vol 30</text>
+<rect x="270.0" y="234" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="247" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="275" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - bridge</text>
+<rect x="270.0" y="262" width="485.7" height="16" rx="2" fill="#4338ca"/>
+<text x="761.7142857142857" y="275" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">1.000</text>
+<text x="258" y="303" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">C - mixed</text>
+<rect x="270.0" y="290" width="376.9" height="16" rx="2" fill="#4338ca"/>
+<text x="652.9142857142857" y="303" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.776</text>
+</svg>

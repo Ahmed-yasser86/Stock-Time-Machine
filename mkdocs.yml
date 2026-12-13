@@ -1,0 +1,129 @@
+# Stock Time Machine documentation site.
+# Build: mkdocs build   Serve: mkdocs serve
+# Framework choice and rationale: docs/engineering/architecture.md#10-documentation-stack
+site_name: Stock Time Machine
+site_description: Point-in-time market intelligence - engineering and research documentation
+site_author: Stock Time Machine contributors
+copyright: Descriptive research system. Not investment advice.
+
+docs_dir: docs
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.tabs.link
+    - search.suggest
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  icon:
+    logo: material/chart-timeline-variant
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+
+extra_css:
+  - assets/extra.css
+
+plugins:
+  - search:
+      lang: en
+
+# The site is intentionally self-contained: no analytics, no external fonts,
+# no third-party JS beyond the Mermaid bundle Material ships.
+extra:
+  generator: false
+
+nav:
+  - Home: index.md
+  - Product:
+      - Vision: product-vision.md
+      - Overview: overview.md
+      - Screens: screenshots/README.md
+      - Full gallery: screenshots/GALLERY.md
+  - Engineering:
+      - Architecture deep dive: engineering/architecture.md
+      - Engineering decisions: engineering/decisions.md
+      - Testing and QA: engineering/testing.md
+      - Reproducibility: engineering/reproducibility.md
+      - Reference:
+          - Pipelines: pipelines.md
+          - Layers and boundaries: architecture.md
+          - API: api.md
+          - Data and provenance: data.md
+          - Providers: providers.md
+          - Rate limiting: rate-limiting.md
+          - Caching: caching.md
+          - Development: development.md
+  - Research:
+      - Research program: research/program.md
+      - Experiment index: research/experiment-index.md
+      - Evaluation framework: research/evaluation-framework.md
+      - Scientific rigor: research/scientific-rigor.md
+      - Threats to validity: research/threats-to-validity.md
+      - Limitations: research/limitations.md
+      - What we would do next: research/what-next.md
+      - Timeline: research/timeline.md
+      - Decision log: research/decision-log.md
+      - Glossary: research/glossary.md
+  - Experiments:
+      - Thread clustering (average linkage): research/experiments/thread-clustering.md
+      - Clustering quality and threshold calibration: research/experiments/clustering-quality.md
+      - Narrative pooling mechanisms: research/experiments/narrative-pooling.md
+      - Real-world narrative benchmark: research/experiments/real-benchmark.md
+      - Adaptive clustering threshold: research/experiments/adaptive-threshold.md
+      - Attribution and narrative origin: research/experiments/attribution.md
+      - Signal reference-label study (SCI-005): research/experiments/signal-reference-study.md
+      - Outcome-anchored event study: research/experiments/event-study.md
+      - Aftermath returns and horizons: research/experiments/aftermath.md
+      - Statistical calibration audit: research/experiments/statistical-audit.md
+      - Structural invariance battery: research/experiments/structural-invariance.md
+  - Reference:
+      - Methodology: methodology.md
+      - Signals (hs-v1): signals.md
+      - Analytics: analytics.md
+      - Thread clustering record: thread-clustering.md

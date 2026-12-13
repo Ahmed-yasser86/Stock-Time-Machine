@@ -1,0 +1,72 @@
+/* Stock Time Machine documentation theme.
+   Small, dependency-free additions on top of Material for MkDocs. */
+
+:root {
+  --stm-ink: #1f2430;
+  --stm-muted: #5b6472;
+  --stm-rule: #d8dde5;
+}
+
+/* Status vocabulary shared by the experiment index and every experiment page.
+   Colour is never the only encoding: each badge carries its word. */
+.status {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.status-accepted      { color: #166534; background: #dcfce7; }
+.status-rejected      { color: #991b1b; background: #fee2e2; }
+.status-inconclusive  { color: #92400e; background: #fef3c7; }
+.status-experimental  { color: #1e40af; background: #dbeafe; }
+.status-diagnostic    { color: #374151; background: #e5e7eb; }
+.status-blocked       { color: #6b21a8; background: #f3e8ff; }
+.status-partial       { color: #854d0e; background: #fef9c3; }
+
+[data-md-color-scheme="slate"] .status-accepted     { color: #86efac; background: #14532d; }
+[data-md-color-scheme="slate"] .status-rejected     { color: #fca5a5; background: #7f1d1d; }
+[data-md-color-scheme="slate"] .status-inconclusive { color: #fcd34d; background: #78350f; }
+[data-md-color-scheme="slate"] .status-experimental { color: #93c5fd; background: #1e3a8a; }
+[data-md-color-scheme="slate"] .status-diagnostic   { color: #d1d5db; background: #374151; }
+[data-md-color-scheme="slate"] .status-blocked      { color: #d8b4fe; background: #581c87; }
+[data-md-color-scheme="slate"] .status-partial      { color: #fde68a; background: #713f12; }
+
+/* Evidence lines: a compact, repeatable provenance block. */
+.evidence {
+  border-left: 3px solid var(--md-accent-fg-color);
+  padding: 0.4rem 0.8rem;
+  margin: 0.8rem 0;
+  font-size: 0.86rem;
+  background: color-mix(in srgb, var(--md-accent-fg-color) 6%, transparent);
+}
+.evidence strong { letter-spacing: 0.02em; }
+
+/* Chart figures: SVG is authored with a light background so it stays legible
+   in both colour schemes, with a theme-aware frame. */
+figure.chart {
+  margin: 1.2rem 0;
+  padding: 0.6rem;
+  border: 1px solid var(--stm-rule);
+  border-radius: 6px;
+  background: #ffffff;
+  overflow-x: auto;
+}
+figure.chart svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figure.chart figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--stm-muted);
+  text-align: center;
+}
+
+/* Dense reference tables stay readable on narrow screens. */
+.md-typeset table:not([class]) { font-size: 0.78rem; }
+.md-typeset table:not([class]) th { white-space: nowrap; }
+
+/* Keep long mermaid diagrams from overflowing the content column. */
+.mermaid { overflow-x: auto; }

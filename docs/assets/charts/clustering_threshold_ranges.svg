@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="294" viewBox="0 0 820 294" role="img" aria-labelledby="t d">
+<title id="t">Threshold ranges where ARI = 1 (synthetic fixtures)</title>
+<desc id="d">Cosine threshold. Production 0.75 sits inside the B band but outside C's perfect band.</desc>
+<rect width="820" height="294" fill="#ffffff"/>
+<text x="250" y="26" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#1f2430" text-anchor="start" font-weight="600">Threshold ranges where ARI = 1 (synthetic fixtures)</text>
+<text x="250" y="44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#5b6472" text-anchor="start" font-weight="normal">Cosine threshold. Production 0.75 sits inside the B band but outside C's perfect band.</text>
+<line x1="250.0" y1="56" x2="250.0" y2="256" stroke="#d8dde5"/>
+<text x="250.0" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.55</text>
+<line x1="338.0" y1="56" x2="338.0" y2="256" stroke="#d8dde5"/>
+<text x="337.99999999999994" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.62</text>
+<line x1="426.0" y1="56" x2="426.0" y2="256" stroke="#d8dde5"/>
+<text x="426.0" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.69</text>
+<line x1="514.0" y1="56" x2="514.0" y2="256" stroke="#d8dde5"/>
+<text x="514.0" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.76</text>
+<line x1="602.0" y1="56" x2="602.0" y2="256" stroke="#d8dde5"/>
+<text x="602.0" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.83</text>
+<line x1="690.0" y1="56" x2="690.0" y2="256" stroke="#d8dde5"/>
+<text x="690.0" y="272" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.90</text>
+<line x1="501.4" y1="56" x2="501.4" y2="256" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="5 3"/>
+<text x="505.42857142857133" y="52" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#c2410c" text-anchor="start" font-weight="normal">production 0.75</text>
+<text x="238" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">A - one narrative</text>
+<text x="501.42857142857133" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">no perfect range</text>
+<text x="238" y="110" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.65</text>
+<line x1="300.3" y1="106" x2="627.1" y2="106" stroke="#4338ca" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+<text x="700" y="110" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">wide</text>
+<text x="238" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.75</text>
+<line x1="413.4" y1="136" x2="627.1" y2="136" stroke="#4338ca" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+<text x="700" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">wide</text>
+<text x="238" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.80</text>
+<line x1="463.7" y1="166" x2="627.1" y2="166" stroke="#4338ca" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+<text x="700" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">wide</text>
+<text x="238" y="200" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">B - rho 0.85</text>
+<line x1="526.6" y1="196" x2="627.1" y2="196" stroke="#4338ca" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+<text x="700" y="200" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">disjoint from C</text>
+<text x="238" y="230" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">C - mixed</text>
+<line x1="300.3" y1="226" x2="338.0" y2="226" stroke="#4338ca" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+<text x="700" y="230" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">disjoint from B-0.85</text>
+</svg>
