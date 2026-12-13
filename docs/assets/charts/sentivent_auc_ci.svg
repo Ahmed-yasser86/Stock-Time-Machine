@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="384" viewBox="0 0 820 384" role="img" aria-labelledby="t d">
+<title id="t">SENTiVENT company-level AUC with 95% company-cluster bootstrap CI</title>
+<desc id="d">AUC (n = 435 company pairs, 102 positives, effective n = 30 companies). Chance = 0.5.</desc>
+<rect width="820" height="384" fill="#ffffff"/>
+<text x="250" y="26" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#1f2430" text-anchor="start" font-weight="600">SENTiVENT company-level AUC with 95% company-cluster bootstrap CI</text>
+<text x="250" y="44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11" fill="#5b6472" text-anchor="start" font-weight="normal">AUC (n = 435 company pairs, 102 positives, effective n = 30 companies). Chance = 0.5.</text>
+<line x1="250.0" y1="56" x2="250.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="250.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.45</text>
+<line x1="340.0" y1="56" x2="340.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="340.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.54</text>
+<line x1="430.0" y1="56" x2="430.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="430.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.63</text>
+<line x1="520.0" y1="56" x2="520.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="520.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.72</text>
+<line x1="610.0" y1="56" x2="610.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="610.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.81</text>
+<line x1="700.0" y1="56" x2="700.0" y2="346" stroke="#d8dde5" stroke-width="1"/>
+<text x="700.0" y="362" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="middle" font-weight="normal">0.90</text>
+<line x1="300.0" y1="56" x2="300.0" y2="346" stroke="#5b6472" stroke-width="1.2" stroke-dasharray="4 3"/>
+<text x="304.0" y="52" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10" fill="#5b6472" text-anchor="start" font-weight="normal">reference 0.5</text>
+<text x="238" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Unbalanced OT</text>
+<line x1="319.0" y1="76" x2="537.0" y2="76" stroke="#166534" stroke-width="2"/>
+<line x1="319.0" y1="71" x2="319.0" y2="81" stroke="#166534" stroke-width="2"/>
+<line x1="537.0" y1="71" x2="537.0" y2="81" stroke="#166534" stroke-width="2"/>
+<circle cx="432.0" cy="76" r="5" fill="#166534"/>
+<text x="710" y="80" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.632</text>
+<text x="238" y="110" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">MMD-cosine</text>
+<line x1="333.0" y1="106" x2="541.0" y2="106" stroke="#166534" stroke-width="2"/>
+<line x1="333.0" y1="101" x2="333.0" y2="111" stroke="#166534" stroke-width="2"/>
+<line x1="541.0" y1="101" x2="541.0" y2="111" stroke="#166534" stroke-width="2"/>
+<circle cx="442.0" cy="106" r="5" fill="#166534"/>
+<text x="710" y="110" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.642</text>
+<text x="238" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Mean pooling</text>
+<line x1="359.0" y1="136" x2="557.0" y2="136" stroke="#166534" stroke-width="2"/>
+<line x1="359.0" y1="131" x2="359.0" y2="141" stroke="#166534" stroke-width="2"/>
+<line x1="557.0" y1="131" x2="557.0" y2="141" stroke="#166534" stroke-width="2"/>
+<circle cx="462.0" cy="136" r="5" fill="#166534"/>
+<text x="710" y="140" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.662</text>
+<text x="238" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Weighted Jaccard</text>
+<line x1="358.0" y1="166" x2="562.0" y2="166" stroke="#166534" stroke-width="2"/>
+<line x1="358.0" y1="161" x2="358.0" y2="171" stroke="#166534" stroke-width="2"/>
+<line x1="562.0" y1="161" x2="562.0" y2="171" stroke="#166534" stroke-width="2"/>
+<circle cx="470.0" cy="166" r="5" fill="#166534"/>
+<text x="710" y="170" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.670</text>
+<text x="238" y="200" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">BBM (production)</text>
+<line x1="421.0" y1="196" x2="621.0" y2="196" stroke="#166534" stroke-width="2"/>
+<line x1="421.0" y1="191" x2="421.0" y2="201" stroke="#166534" stroke-width="2"/>
+<line x1="621.0" y1="191" x2="621.0" y2="201" stroke="#166534" stroke-width="2"/>
+<circle cx="525.0" cy="196" r="5" fill="#166534"/>
+<text x="710" y="200" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.725</text>
+<text x="238" y="230" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Chamfer</text>
+<line x1="421.0" y1="226" x2="621.0" y2="226" stroke="#166534" stroke-width="2"/>
+<line x1="421.0" y1="221" x2="421.0" y2="231" stroke="#166534" stroke-width="2"/>
+<line x1="621.0" y1="221" x2="621.0" y2="231" stroke="#166534" stroke-width="2"/>
+<circle cx="525.0" cy="226" r="5" fill="#166534"/>
+<text x="710" y="230" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.725</text>
+<text x="238" y="260" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Sinkhorn</text>
+<line x1="421.0" y1="256" x2="629.0" y2="256" stroke="#166534" stroke-width="2"/>
+<line x1="421.0" y1="251" x2="421.0" y2="261" stroke="#166534" stroke-width="2"/>
+<line x1="629.0" y1="251" x2="629.0" y2="261" stroke="#166534" stroke-width="2"/>
+<circle cx="535.0" cy="256" r="5" fill="#166534"/>
+<text x="710" y="260" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.735</text>
+<text x="238" y="290" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Partial OT</text>
+<line x1="421.0" y1="286" x2="629.0" y2="286" stroke="#166534" stroke-width="2"/>
+<line x1="421.0" y1="281" x2="421.0" y2="291" stroke="#166534" stroke-width="2"/>
+<line x1="629.0" y1="281" x2="629.0" y2="291" stroke="#166534" stroke-width="2"/>
+<circle cx="535.0" cy="286" r="5" fill="#166534"/>
+<text x="710" y="290" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.735</text>
+<text x="238" y="320" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#1f2430" text-anchor="end" font-weight="normal">Hybrid refinement</text>
+<line x1="430.0" y1="316" x2="632.0" y2="316" stroke="#166534" stroke-width="2"/>
+<line x1="430.0" y1="311" x2="430.0" y2="321" stroke="#166534" stroke-width="2"/>
+<line x1="632.0" y1="311" x2="632.0" y2="321" stroke="#166534" stroke-width="2"/>
+<circle cx="535.0" cy="316" r="5" fill="#166534"/>
+<text x="710" y="320" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="10.5" fill="#5b6472" text-anchor="start" font-weight="normal">0.735</text>
+</svg>

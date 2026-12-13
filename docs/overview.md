@@ -47,7 +47,7 @@ Proof of concept running on real data with real results: a frozen case
 registry across multiple symbols, a green backend suite, live provider integrations
 (Alpha Vantage, SEC EDGAR, GDELT, MarketAux, Finnhub) with quota discipline
 and honest degradation. Full investigations take 10–20 minutes; the demo
-queries in the [README](../README.md) return in seconds against warmed caches.
+queries in the [project home](index.md) return in seconds against warmed caches.
 
 ## Potential applications
 
