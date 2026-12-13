@@ -264,6 +264,40 @@ export interface CrossThreadArticle {
   url: string;
 }
 
+/**
+ * One dimension of the per-dimension similarity contract. `score` is null when
+ * the dimension has no evidence (the schema or a label is missing); `reason`
+ * then says why. `n` counts the contributing comparisons, `coverage` the share
+ * of input with a usable representation, and `nullPercentile` where the score
+ * sits among every compared thread pair (null below two scored pairs).
+ */
+export interface SimilarityDimension {
+  dimension: string;
+  label: string;
+  score: number | null;
+  primary: string;
+  secondary: Record<string, number>;
+  n: number;
+  coverage: number;
+  nullPercentile: number | null;
+  nullN: number;
+  explanation: string;
+  reason: string | null;
+}
+
+/** The dimension vector returned per thread pair when the contract flag is on.
+ * Never one fused number. */
+export interface SimilarityContract {
+  version: string;
+  company: SimilarityDimension;
+  event: SimilarityDimension;
+  topical: SimilarityDimension;
+  stance: SimilarityDimension;
+  negation: SimilarityDimension;
+  temporal: SimilarityDimension;
+  narrative: SimilarityDimension;
+}
+
 export interface CrossThreadPair {
   aSymbol: string;
   aTitle: string;
@@ -286,6 +320,9 @@ export interface CrossThreadPair {
   pValue: number;
   adjustedPValue: number;
   significant: boolean;
+  // Present only when the backend feature flags are on; absent otherwise, so
+  // the default payload is unchanged.
+  dimensions?: SimilarityContract;
 }
 
 export interface CompareThreadsResponse {

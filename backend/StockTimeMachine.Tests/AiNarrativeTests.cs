@@ -577,6 +577,15 @@ public class AiNarrativeTests
         gemini, new DisabledBodyStub(), TestDirectory.Tesla(),
         new DisabledRelevanceStub(), NullLogger<NarrativeService>.Instance);
 
+    private static NarrativeService CrossSutWithContract(
+        StockTimeMachineDbContext db, IGeminiClient gemini, SimilarityOptions options) => new(
+        new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+        new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance),
+        gemini, new DisabledBodyStub(), TestDirectory.Tesla(),
+        new DisabledRelevanceStub(), NullLogger<NarrativeService>.Instance,
+        similarity: new PerDimensionSimilarity(new LexicalEventFamilyExtractor()),
+        similarityOptions: Microsoft.Extensions.Options.Options.Create(options));
+
     private static NewsArticle Doc(string id, string symbol, string title, string day, string? url = null) => new()
     {
         Id = id,
@@ -871,6 +880,47 @@ public class AiNarrativeTests
         Assert.Equal(0, result.DuplicatePairsSkipped);
         Assert.Equal(0, result.TestedPairs);
         Assert.Equal("", result.EmbeddingModel);
+    }
+
+    [Fact]
+    public async Task CrossThreadSimilarity_FlagsOff_LeavesDimensionsNull()
+    {
+        // The default composition injects no contract calculator, so the pair
+        // shape is exactly what it was before the event layer existed.
+        var db = NewDb();
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+        await repo.StoreNews("AAA", new[] { Doc("a1", "AAA", "Company earnings revenue beat", "2020-01-10") });
+        await repo.StoreNews("BBB", new[] { Doc("b1", "BBB", "Company profit margin grows", "2020-01-10") });
+        var sut = CrossSut(db, new ScriptedGeminiStub(new[] { new float[] { 1f, 0f }, new float[] { 0.9f, 0.4359f } }));
+
+        var result = await sut.CrossThreadSimilarity(
+            new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        Assert.Null(Assert.Single(result.Pairs).Dimensions);
+    }
+
+    [Fact]
+    public async Task CrossThreadSimilarity_ContractFlagOn_AttachesDimensionVector()
+    {
+        var db = NewDb();
+        var repo = new HistoricalDataRepository(db, NullLogger<HistoricalDataRepository>.Instance);
+        await repo.StoreNews("AAA", new[] { Doc("a1", "AAA", "Company earnings revenue beat", "2020-01-10") });
+        await repo.StoreNews("BBB", new[] { Doc("b1", "BBB", "Company profit margin grows", "2020-01-10") });
+        var sut = CrossSutWithContract(
+            db,
+            new ScriptedGeminiStub(new[] { new float[] { 1f, 0f }, new float[] { 0.9f, 0.4359f } }),
+            new SimilarityOptions { PerDimensionContract = true, SymbolicEventLayer = true });
+
+        var result = await sut.CrossThreadSimilarity(
+            new[] { "AAA", "BBB" }, new DateOnly(2020, 1, 15), NewsSources.Gdelt);
+
+        var dimensions = Assert.Single(result.Pairs).Dimensions;
+        Assert.NotNull(dimensions);
+        Assert.Equal(0.9, dimensions!.Topical.Score!.Value, 3);
+        // Both articles normalize to financial_result: the symbolic sets match.
+        Assert.Equal(1, dimensions.Event.Score!.Value, 12);
+        Assert.Null(dimensions.Narrative.Score);
+        Assert.False(string.IsNullOrWhiteSpace(dimensions.Narrative.Reason));
     }
 
     [Fact]
@@ -1427,4 +1477,5 @@ public class AiNarrativeTests
         Assert.DoesNotContain("price move caused", prompt);
     }
 }
+
 

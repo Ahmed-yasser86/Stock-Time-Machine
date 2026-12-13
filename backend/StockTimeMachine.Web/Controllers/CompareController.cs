@@ -81,7 +81,7 @@ public class CompareController : ControllerBase
                 p.SharedTerms,
                 p.AMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),
                 p.BMembers.Select(m => new CrossThreadArticleDto(m.Id, m.Title, m.Url ?? "")).ToList(),
-                p.PValue, p.AdjustedPValue, p.Significant)).ToList(),
+                p.PValue, p.AdjustedPValue, p.Significant, p.Dimensions)).ToList(),
             DuplicatePairsSkipped: result.DuplicatePairsSkipped,
             TestedPairs: result.TestedPairs,
             EmbeddingModel: result.EmbeddingModel));

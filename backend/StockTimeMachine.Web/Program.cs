@@ -28,6 +28,10 @@ builder.Services.AddMemoryCache();
 builder.Services.Configure<JobsOptions>(builder.Configuration.GetSection(JobsOptions.SectionName));
 builder.Services.Configure<QdrantOptions>(builder.Configuration.GetSection(QdrantOptions.SectionName));
 builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection(GeminiOptions.SectionName));
+// Per-dimension similarity contract + symbolic event layer. Every flag is
+// default-off in appsettings, so the composition is inert until an operator
+// turns a layer on.
+builder.Services.Configure<SimilarityOptions>(builder.Configuration.GetSection(SimilarityOptions.SectionName));
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddAuthentication(JwtCookieAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, JwtCookieAuthenticationHandler>(
@@ -227,6 +231,10 @@ builder.Services.AddScoped<IFinancialSentimentAnalyzer>(sp =>
         sp.GetRequiredService<ILogger<FinBertSentimentAnalyzer>>(),
         sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
+// Symbolic event layer: deterministic, offline, no provider call. The
+// per-dimension contract is pure once its inputs are captured.
+builder.Services.AddSingleton<IEventFamilyExtractor, LexicalEventFamilyExtractor>();
+builder.Services.AddSingleton<IPerDimensionSimilarity, PerDimensionSimilarity>();
 builder.Services.AddScoped<EmbeddingCache>();
 builder.Services.AddScoped<IRelevanceService, RelevanceService>();
 builder.Services.AddScoped<IInvestigationJobStore, InvestigationJobStore>();

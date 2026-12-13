@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace StockTimeMachine.Web.Models.Dto;
 
 // DTOs for the moves investigation surface. Separate file (not ApiDtos.cs) so
@@ -144,7 +146,12 @@ public sealed record CrossThreadPairDto(
     IReadOnlyList<CrossThreadArticleDto> BMembers,
     double PValue,
     double AdjustedPValue,
-    bool Significant);
+    bool Significant,
+    // Per-dimension contract, present only when the feature flags are on.
+    // Omitted from the JSON entirely when null, so the flag-off payload is
+    // byte-identical to the previous response.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    SimilarityContract? Dimensions = null);
 
 public sealed record CompareThreadsResponse(
     IReadOnlyList<string> Symbols,

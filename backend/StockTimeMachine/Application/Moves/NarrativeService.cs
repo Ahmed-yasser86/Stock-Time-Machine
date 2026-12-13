@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace StockTimeMachine;
 
@@ -21,6 +22,8 @@ public class NarrativeService : INarrativeService
     private readonly IRelevanceService _relevance;
     private readonly EmbeddingCache _embeddings;
     private readonly ILogger<NarrativeService> _logger;
+    private readonly IPerDimensionSimilarity? _similarity;
+    private readonly SimilarityOptions? _similarityOptions;
 
     public NarrativeService(
         INewsRepository news,
@@ -30,7 +33,9 @@ public class NarrativeService : INarrativeService
         ICompanyDirectory directory,
         IRelevanceService relevance,
         ILogger<NarrativeService> logger,
-        EmbeddingCache? embeddings = null)
+        EmbeddingCache? embeddings = null,
+        IPerDimensionSimilarity? similarity = null,
+        IOptions<SimilarityOptions>? similarityOptions = null)
     {
         _news = news;
         _aiCache = aiCache;
@@ -40,6 +45,8 @@ public class NarrativeService : INarrativeService
         _relevance = relevance;
         _logger = logger;
         _embeddings = embeddings ?? new EmbeddingCache(aiCache, gemini, NullLogger<EmbeddingCache>.Instance);
+        _similarity = similarity;
+        _similarityOptions = similarityOptions?.Value;
     }
 
     public async Task<NarrativeTopicsResult> GetTopics(string symbol, DateOnly asOfDate, string? newsSource, CancellationToken ct = default, IProgress<SnapshotProgress>? progress = null)
@@ -567,7 +574,8 @@ public class NarrativeService : INarrativeService
             // distinct-article cross pair enters the family, including pairs
             // that will never be displayed. Testing only the pairs that clear
             // the display bar would condition the correction on the result.
-            var tested = new List<(CrossThreadPair Pair, int CrossPairs, double RetrievalScore)>();
+            var tested = new List<(CrossThreadPair Pair, int CrossPairs, double RetrievalScore,
+                List<int> A, List<int> B, List<double> Cross)>();
             var nullPool = new List<double>();
             var duplicates = 0;
             foreach (var ac in aClusters)
@@ -626,7 +634,7 @@ public class NarrativeService : INarrativeService
                             { Id = aDocs[k].Id, Title = aDocs[k].Title ?? "", Url = aDocs[k].Url ?? "" }).ToList(),
                         BMembers = bc.Select(k => new CrossThreadArticle
                             { Id = bDocs[k].Id, Title = bDocs[k].Title ?? "", Url = bDocs[k].Url ?? "" }).ToList(),
-                    }, count, best));
+                    }, count, best, ac, bc, cross));
                 }
             // Analytic null tail (no permutation RNG in the product): fit the
             // bulk of the observed cross-pair cosines, then BH at q=0.05 over
@@ -643,23 +651,62 @@ public class NarrativeService : INarrativeService
                 tested[i].Pair.AdjustedPValue = adjusted[i];
                 tested[i].Pair.Significant = adjusted[i] <= Multiplicity.DefaultQ;
             }
-            return new CrossThreadResult
+
+            // Per-dimension contract, gated and attached additively: when the
+            // flags are off nothing is computed and every pair keeps its exact
+            // previous shape. The event dimension additionally needs the
+            // symbolic layer; the contract still reports company/topical and
+            // the honest nulls without it.
+            var contractEnabled = _similarity is not null && _similarityOptions?.ContractEnabled == true;
+            if (contractEnabled && tested.Count > 0)
             {
-                // The max article-pair cosine is only the candidate gate: one
-                // hot article pair can lift it while the threads as wholes are
-                // unrelated. Rank by bidirectional best match (coverage on both
-                // sides), then by cross-thread mean, and keep pairs touching a
-                // singleton thread in a provisional tail — a singleton has no
-                // cross-thread mean distinct from its single pair, so ordering
-                // it by the retrieval score would present noise as a
-                // relationship.
-                Pairs = tested
-                    .Where(t => t.RetrievalScore >= PairThreshold)
-                    .Select(t => t.Pair)
+                // Fail-soft: an experimental dimension must never cost the
+                // existing thread pairs. On failure the pairs keep their
+                // previous shape and the reason is logged.
+                try
+                {
+                    var inputs = tested.Select(t => new ThreadSimilarityInput(
+                        aSym, bSym,
+                        t.A.Select(k => Member(aDocs, k)).ToList(),
+                        t.B.Select(k => Member(bDocs, k)).ToList(),
+                        t.Cross,
+                        t.Pair.BestMatch)).ToList();
+                    var contracts = _similarity!.Build(inputs, _similarityOptions!.EventEnabled);
+                    for (var i = 0; i < tested.Count && i < contracts.Count; i++)
+                        tested[i].Pair.Dimensions = contracts[i];
+                }
+                catch (Exception contractError)
+                {
+                    _logger.LogWarning(contractError, "Per-dimension contract failed; keeping pairs unchanged");
+                }
+            }
+
+            // The max article-pair cosine is only the candidate gate: one hot
+            // article pair can lift it while the threads as wholes are
+            // unrelated. Rank by bidirectional best match (coverage on both
+            // sides), then by cross-thread mean, and keep pairs touching a
+            // singleton thread in a provisional tail — a singleton has no
+            // cross-thread mean distinct from its single pair, so ordering it
+            // by the retrieval score would present noise as a relationship.
+            // Event reranking is a separate, default-off flag: it reorders the
+            // displayed shortlist by symbolic event identity, never the index.
+            var shortlist = tested
+                .Where(t => t.RetrievalScore >= PairThreshold)
+                .Select(t => t.Pair);
+            var rerank = _similarityOptions?.RerankEnabled == true;
+            var ranked = rerank
+                ? shortlist
                     .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
+                    .ThenByDescending(p => p.Dimensions?.Event.Score ?? 0)
                     .ThenByDescending(p => p.BestMatch)
                     .ThenByDescending(p => p.MeanSimilarity)
-                    .Take(MaxDisplayedPairs).ToList(),
+                : shortlist
+                    .OrderByDescending(p => Math.Min(p.AMembers.Count, p.BMembers.Count) > 1)
+                    .ThenByDescending(p => p.BestMatch)
+                    .ThenByDescending(p => p.MeanSimilarity);
+            return new CrossThreadResult
+            {
+                Pairs = ranked.Take(MaxDisplayedPairs).ToList(),
                 DuplicatePairsSkipped = duplicates,
                 TestedPairs = tested.Count,
                 EmbeddingModel = _gemini.EmbeddingModel ?? "",
@@ -671,6 +718,11 @@ public class NarrativeService : INarrativeService
             return empty;
         }
     }
+
+    // One cached article as the contract sees it. Text only: the contract never
+    // needs the vectors, which the caller already reduced to cosines.
+    private static ThreadMember Member(List<NewsArticle> docs, int index) =>
+        new(docs[index].Id, docs[index].Title ?? "", docs[index].Description ?? "");
 
     // Thread members as narrative units keyed by article id: the same cached
     // row on both sides is one item twice and must not match itself.

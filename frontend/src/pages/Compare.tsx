@@ -17,6 +17,7 @@ import { fmtDate, fmtPct } from '../lib/format';
 import { MAX_COMPARE_PICKS, pickColor } from '../lib/palette';
 import type { CrossThreadArticle, CrossThreadPair, KeyMove, MovesResponse, NewsSource, TopicCluster } from '../types';
 import { AiBriefBlock } from '../components/AiBriefBlock';
+import { DimensionScores } from '../components/DimensionScores';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button, buttonVariants } from '../components/ui/button';
@@ -231,6 +232,7 @@ function PairCard({
           ? `significant at q=0.05 (false-discovery control across all ${testedPairs} tested pairs, not this pair alone)`
           : `not significant at q=0.05 after Benjamini–Hochberg correction across all ${testedPairs} tested pairs`}
       </p>
+      {p.dimensions && <DimensionScores contract={p.dimensions} />}
       <div className="mt-1 flex flex-col gap-1">
         <Link
           to={`/moves?symbol=${p.aSymbol}&date=${date}&newsSource=${newsSource}`}

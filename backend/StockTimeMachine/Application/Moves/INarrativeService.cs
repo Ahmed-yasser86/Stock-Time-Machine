@@ -117,6 +117,10 @@ public class CrossThreadPair
     public double PValue { get; set; } = 1;
     public double AdjustedPValue { get; set; } = 1;
     public bool Significant { get; set; }
+    // Per-dimension similarity contract (company, event, topical, and the
+    // honest nulls). Null whenever the feature flags are off, so the default
+    // payload is unchanged.
+    public SimilarityContract? Dimensions { get; set; }
 }
 
 public class CrossThreadArticle

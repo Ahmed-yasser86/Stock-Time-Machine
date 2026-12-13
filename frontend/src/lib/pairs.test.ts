@@ -46,4 +46,16 @@ describe('groupThreadPairs', () => {
 
     expect(groups.related.map((p) => p.meanSimilarity)).toEqual([0.7, 0.9]);
   });
+
+  it('carries the optional dimension contract through untouched', () => {
+    const dimensions = { version: 'similarity-contract-v1' } as CrossThreadPair['dimensions'];
+    const withContract = { ...pair(2, 2, 0.8), dimensions };
+    const without = pair(2, 2, 0.7);
+
+    const groups = groupThreadPairs([withContract, without]);
+
+    expect(groups.related[0].dimensions).toBe(dimensions);
+    // Flag off: the field stays absent, never an empty object.
+    expect(groups.related[1].dimensions).toBeUndefined();
+  });
 });
