@@ -22,7 +22,15 @@ Stated generously: a skeptic should find nothing hidden here.
 - **AI outputs are model-generated.** Briefs, categories, and embeddings
   vary with model versions; verdicts carry version stamps so staleness is
   detectable, not silent.
-- **Operational bounds.** 10–20-minute investigations; quota-bound live use
-  (~100 provider-days per sweep); no migrations framework; full-suite timing
-  flakes on strained machines; exchange codes are display-normalized, not
-  preserved verbatim.
+- **Operational bounds.** 10-20-minute investigations; quota-bound live use;
+  schema changes through versioned EF Core migrations on a baselined database;
+  full-suite timing flakes on strained machines (each passes in isolation);
+  exchange codes are display-normalized, not preserved verbatim.
+- **Similarity research is not a proof of accuracy.** Company-level labels are
+  annotation-derived proxies, not human "same narrative" judgments; the
+  effective sample is ~30 companies (wide intervals); BBM is the adopted
+  mechanism but no alternative was shown significantly better on both corpora.
+- **The symbolic event layer is experimental.** It is a deterministic lexical
+  proxy (not the validated LLM card), its accuracy is unmeasured, and it ships
+  behind default-off feature flags. Stance, negation and temporal status are
+  not represented.

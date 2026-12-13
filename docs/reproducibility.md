@@ -20,6 +20,6 @@ stores, stubbed providers) — including byte-identical clustering reruns.
    cache rows is *new input*, not nondeterminism — the frozen registry row
    is the reproducible artifact, labeled when live results diverge from it.
 
-Schema has no migrations framework (`EnsureCreated` plus manual SQL);
+Schema changes are versioned EF Core migrations on a baselined database;
 backfill endpoints ship with table backups first. Re-running history is
 therefore procedural and logged, never silent.

@@ -83,5 +83,6 @@ timeout, 7-day prune) and stream stages over SSE.
 Isolation is not determinism: identical code with different provider
 responses, model versions, or quota states produces different runs. The
 architecture makes that boundary explicit and testable — it does not remove
-the externals. There is no migrations framework (`EnsureCreated` plus manual
-SQL with backups); schema changes are procedural, not automatic.
+the externals. Schema changes are versioned EF Core migrations on a baselined
+database (`dotnet ef database update`); startup retries while SQL Server comes up,
+and backfill endpoints ship with table backups first.
