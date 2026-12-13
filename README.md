@@ -359,3 +359,14 @@ guide: [development](docs/development.md).
 | [Development](docs/development.md) | Local setup, secrets, scripts, contributor notes |
 | [Screenshots](docs/screenshots/README.md) | Real UI captures of every screen and subview |
 | [Full image gallery](docs/screenshots/GALLERY.md) | Every screenshot in one scroll |
+
+## Documentation
+
+The complete engineering and research record lives in a MkDocs Material site under `docs/`:
+
+- **Start here:** [`docs/index.md`](docs/index.md) - the two-audience landing page.
+- **Engineering:** [`docs/engineering/`](docs/engineering/) - architecture, decision records, testing, reproducibility.
+- **Research:** [`docs/research/`](docs/research/) - program, experiment index, evaluation framework, scientific rigor, threats to validity, limitations, next steps, timeline, decision log, glossary.
+- **Experiments:** [`docs/research/experiments/`](docs/research/experiments/) - one page per experiment with hypothesis, data, method, results, uncertainty, interpretation and decision.
+
+Preview locally with `mkdocs serve`, or validate with `mkdocs build --strict`.
