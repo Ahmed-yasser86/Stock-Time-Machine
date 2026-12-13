@@ -1,5 +1,11 @@
 # Thread Clustering & Evidence Traceability
 
+> **Historical evidence record.** This page documents the average-linkage
+> decision as it was measured. Single linkage described here was retired.
+> Current thresholds and suite counts live in
+> [Testing and QA](engineering/testing.md); the later clustering-quality study
+> is [Clustering quality](research/experiments/clustering-quality.md).
+
 > Technical evidence record for the average-linkage decision. The
 > user-facing summary lives in the methodology API ("Thread Clustering"
 > section, served from `MethodologyContent.cs`).

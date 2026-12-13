@@ -21,6 +21,7 @@ exist).
 |---|---|---|---|
 | `gdelt` | GDELT Project, GDELT Cloud, resilience wrapper | 1 / 0ms | 2 / 3000ms |
 | `alphavantage` | Prices, AV news | 1 / 12s (`AlphaVantage:PaceSeconds`) | 1 / 12s |
+| `twelvedata` | Prices (primary when configured) | 1 / 0ms | 1 / 7500ms |
 | `marketaux` | MarketAux news | 2 / 0ms | 2 / 1000ms |
 | `arctic` | Arctic Shift social | 1 / 0ms | 1 / 1500ms |
 | `jina` | Article bodies | 2–4 / 0ms | 4 / 2000ms |
@@ -89,6 +90,7 @@ completion). The bucket therefore paces *spend*, while batch size paces
 |---|---|---|
 | GDELT Project / Cloud | `gdelt` (shared) | Acquire per day-fetch; `GdeltResilience` wrapper reports success/throttle centrally; per-day failure degrades to the other days, never the window |
 | Alpha Vantage (prices + news) | `alphavantage` | 12s pacing per call; throttles feed the shared rhythm; daily-limit 429s not retried; `outputsize=full` premium-denial retries once as `compact` |
+| Twelve Data (prices) | `twelvedata` | 7.5s pacing per call when configured; Alpha Vantage is the fallback |
 | MarketAux | `marketaux` | Acquire per call; success/throttle reported; daily-limit 429s not retried |
 | Arctic Shift | `arctic` | Acquire per call; deliberately never retried (durable per-IP throttle); single spaced fetch per investigation |
 | Jina Reader | `jina` | Acquire per call; fail-soft per call with stored-text fallback |
@@ -125,4 +127,4 @@ the call.
 `SharedRateLimitTests` (3 hermetic + 1 Redis-backed, guarded by
 `STM_REDIS_TESTS=1`), `GdeltResilienceTests` (5), `ProviderFixtureTests`
 (22: timeouts, `IsConfigured` gates), plus 429/timeout paths across the
-provider suites. See [testing](testing.md).
+provider suites. See [testing](engineering/testing.md).

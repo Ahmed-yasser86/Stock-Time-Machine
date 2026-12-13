@@ -1,20 +1,24 @@
 # Stock Time Machine API
 
-38 routes: 33 feature endpoints plus 5 infrastructure/meta routes (`/`,
-`/health`, `/health/db`, `api/timemachine/health`, `methodology`).
-Base URL (dev): `http://localhost:5251`. All errors are RFC 7807 `ProblemDetails`
+40 routes across 8 controllers (30 product endpoints, 5 auth endpoints,
+5 operator endpoints), plus the minimal `/`, `/health`, `/health/live`,
+`/health/ready` and `/health/db` endpoints mapped in `Program.cs`. Base URL
+(dev): `http://localhost:5251`.
+All errors are RFC 7807 `ProblemDetails`
 with user-facing copy and a `traceId`. Money is `decimal`; absent values are `null`,
 never `0` sentinels.
 
-## `GET /health` / `GET /`
+## `GET /health` / `GET /` / `GET /health/live`
 
-Liveness and service info. No database access.
+Liveness and service info. No database access. `/health/live` returns
+`{ status: "Healthy" }`.
 
-## `GET /health/db`
+## `GET /health/ready` / `GET /health/db`
 
 Readiness: process is up AND the cache database answers (200 reachable,
-503 otherwise). Compose healthcheck and K8s readinessProbe target this,
-not `/health`.
+503 otherwise). `/health/ready` uses the database health probe; `/health/db`
+checks the DbContext directly. Compose healthcheck and K8s readinessProbe
+target these, not `/health`.
 
 ## `GET /api/timemachine/health`
 
@@ -50,7 +54,7 @@ and lets clients skip slow sources instead of waiting out their timeouts.
 Omitted or empty means all sections. Warnings describe requested sections only.
 
 Response: company, `snapshotDate`, `cutoffUtc` (23:59:59 US/Eastern as UTC), historical
-`price` + `recentPrices` (raw OHLCV, Alpha Vantage), `filings` (10-K/10-Q), 
+`price` + `recentPrices` (raw OHLCV; Twelve Data when configured, Alpha Vantage fallback), `filings` (10-K/10-Q), 
 corporate disclosures (8-K),
 News (selected source only), outcome (post-cutoff prices + filings + delayed live quote), warnings.
 `news` carries ONLY relevance-admitted articles (same gated corpus as narrative
@@ -188,7 +192,10 @@ usual honest states.
 
 - **Alpha Vantage:** 12s pacing, batch 1; 25 req/day free tier. Daily-limit
   429s are not retried; `outputsize=full` premium-denial retries once as
-  `compact`, then serves.
+  `compact`, then serves. It is the price fallback when Twelve Data is
+  configured, and the Alpha Vantage news source.
+- **Twelve Data:** price source tried first when `TwelveData:ApiKey` is set;
+  7.5s pacing, batch 1.
 - **MarketAux:** 100 req/day free tier; paced; daily-limit 429s are not retried.
 - **GDELT Cloud + Project:** `Retry-After` honored (capped 60s), else adaptive
   backoff, max 5 attempts, then honest degradation. One failed fetch per

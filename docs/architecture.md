@@ -20,12 +20,15 @@ fully offline.
   `IFilingRepository`, `INewsRepository`, `IAiCacheRepository`,
   `IRangeNewsSearcher`, provider abstractions): projection (freeze),
   evaluation, indexing contracts, methodology content (single source
-  served to UI and API). The legacy composite `IHistoricalDataRepository`
+  served to UI and API), and the per-dimension similarity contract with its
+  symbolic event layer (default-off; see
+  [the similarity layer](engineering/similarity-layer.md)). The legacy
+  composite `IHistoricalDataRepository`
   is retained as a compatibility seam; no service depends on it
   (pinned by `PersistencePorts_AreAdopted`).
 - **Infrastructure** (`StockTimeMachine/Infrastructure/`) — everything
-  external: provider clients (GDELT Cloud and Project, Alpha Vantage,
-  MarketAux, Arctic Shift, SEC EDGAR, Finnhub, Jina, Gemini), EF Core
+  external: provider clients (GDELT Cloud and Project, Twelve Data, Alpha
+  Vantage, MarketAux, Arctic Shift, SEC EDGAR, Finnhub, Jina, Gemini), EF Core
   stores (including `InvestigationJobStore` and the FinBERT sidecar
   client), Qdrant client, job runner.
 - **Web** (`StockTimeMachine.Web/`) — controllers that validate input,

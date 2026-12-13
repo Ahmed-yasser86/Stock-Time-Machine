@@ -229,7 +229,7 @@ stages over SSE. Details: [architecture](docs/architecture.md) ·
 
 ```mermaid
 flowchart LR
-    P[Providers:\nAlpha Vantage, SEC EDGAR\nGDELT, MarketAux\nArctic Shift, Finnhub] --> C[Cache tables:\nprices, filings, news\nsentiment, embeddings]
+    P[Providers:\nTwelve Data, Alpha Vantage\nSEC EDGAR, GDELT\nMarketAux, Arctic Shift, Finnhub] --> C[Cache tables:\nprices, filings, news\nsentiment, embeddings]
     C --> E[Engine:\nmoves → evidence →\nnarratives → hype cases]
     E --> Q[Qdrant:\nthreads, cases, structural]
     E --> API[Controllers → DTOs]
@@ -271,14 +271,14 @@ knowable when; compliance review of information boundaries; training that
 distinguishes evidence from outcome; pattern libraries of pre-event
 conditions; re-running frozen windows as corpora grow (version stamps exist
 for exactly this). Empirical claims beyond the observed remain future work —
-see [limitations](docs/limitations.md).
+see [limitations](docs/research/limitations.md).
 
 ## Limitations (abridged)
 
 Corpus holes are real and surfaced, not filled; relevance scores fit, not
 narrative; uncertainty is a descriptive proxy, not modeled risk; regimes are
 window-relative; AI outputs are labeled and versioned; investigations take
-minutes under provider pacing. Full account: [limitations](docs/limitations.md).
+minutes under provider pacing. Full account: [limitations](docs/research/limitations.md).
 
 ## Stack
 
@@ -287,19 +287,20 @@ minutes under provider pacing. Full account: [limitations](docs/limitations.md).
 | Backend | .NET 9, ASP.NET Core, Entity Framework Core 9 |
 | Database | SQL Server 2022 (cache store; Qdrant Cloud for vectors) |
 | AI / ML | FinBERT sidecar (PyTorch, Transformers), Google Gemini (embeddings + generation), Jina Reader |
-| Market & news providers | Alpha Vantage, SEC EDGAR, GDELT, MarketAux, Arctic Shift, Finnhub |
+| Market & news providers | Twelve Data, Alpha Vantage, SEC EDGAR, GDELT, MarketAux, Arctic Shift, Finnhub |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, nginx |
-| Testing | xUnit, Moq, EF InMemory, WebApplicationFactory |
+| Testing | xUnit, Moq, EF InMemory, WebApplicationFactory; Vitest + Testing Library (frontend) |
 | Observability | Serilog (console + rolling file, 14-day retention) |
 | Deploy | Docker Compose, Kubernetes manifests |
 
 ## Run (plug and play)
 
-The fastest path is Docker — one command brings up SQL Server, Qdrant,
-the FinBERT sidecar, the API, and the frontend. The API creates the
-database schema itself on first start (with retries while SQL Server
-warms up) and reports readiness at `/health/db`, so there is nothing to
-provision by hand.
+The fastest path is Docker — one command brings up SQL Server, the FinBERT
+sidecar, the API, and the frontend. Qdrant Cloud is configured through `.env`
+(there is no local Qdrant container; without credentials resemblance falls
+back to the in-memory store). The API applies EF Core migrations on first
+start (with retries while SQL Server warms up) and reports readiness at
+`/health/db`, so there is nothing to provision by hand.
 
 Prerequisites: Docker Desktop running.
 
@@ -386,10 +387,10 @@ guide: [development](docs/development.md).
 | [Rate limiting](docs/rate-limiting.md) | AIMD limiter, per-scope quotas, token weights, call-site caps |
 | [Caching](docs/caching.md) | Cache patterns, invalidation story, quotas, limitations |
 | [API](docs/api.md) | Endpoint reference: routes, payloads, SSE events, throttling |
-| [Reproducibility](docs/reproducibility.md) | Version stamps, re-runs, byte-identical guarantees |
+| [Reproducibility](docs/engineering/reproducibility.md) | Version stamps, re-runs, byte-identical guarantees |
 | [Testing](docs/engineering/testing.md) | 948 backend / 110 evaluation / 81 benchmark / 35 frontend tests: invariants pinned per area, conventions |
 | [Thread clustering](docs/thread-clustering.md) | Average-linkage decision: A/B evidence, traceability, verification |
-| [Limitations](docs/limitations.md) | Corpus holes, uncertainty scoping, what the system does not claim |
+| [Limitations](docs/research/limitations.md) | Corpus holes, uncertainty scoping, what the system does not claim |
 | [Development](docs/development.md) | Local setup, secrets, scripts, contributor notes |
 | [Screenshots](docs/screenshots/README.md) | Real UI captures of every screen and subview |
 | [Full image gallery](docs/screenshots/GALLERY.md) | Every screenshot in one scroll |

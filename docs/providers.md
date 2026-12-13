@@ -2,14 +2,23 @@
 
 ## What each source contributes
 
-- **Alpha Vantage** — daily OHLCV bars (the price backbone) and timestamped
-  market-aware news with per-entity sentiment. Free tier: 12s pacing,
-  25 requests/day, compact windows.
+The six-source market/news set documented from the start is Alpha Vantage,
+SEC EDGAR, GDELT (Project and Cloud transports), MarketAux, Arctic Shift and
+Finnhub. Twelve Data was added later as a price source, so **seven external
+data providers are wired today** when it is configured; the AI services
+(Gemini, Jina Reader, the local FinBERT sidecar) are listed separately.
+
+- **Twelve Data** - daily OHLCV bars, tried first when `TwelveData:ApiKey` is
+  set; Alpha Vantage is the fallback. 7.5s pacing.
+- **Alpha Vantage** - daily OHLCV bars (the price backbone when Twelve Data is
+  not configured, otherwise the fallback) and timestamped market-aware news
+  with per-entity sentiment. Free tier: 12s pacing, 25 requests/day, compact
+  windows.
 - **SEC EDGAR** — filings and company profiles by CIK. Calendar-date
   eligibility; full exchange names normalized at write time.
-- **GDELT Cloud** — entity-anchored stories, title-only, corpus from March
-  2026. Day-granularity rows bound by calendar day. Verified holes
-  (small-cap ETFs empty upstream) read as honest empties.
+- **GDELT Project / Cloud** - entity-anchored stories, title-only, corpus from
+  March 2026 for the Cloud transport. Day-granularity rows bound by calendar day.
+  Verified holes (small-cap ETFs empty upstream) read as honest empties.
 - **MarketAux** — entity-tagged recent news with descriptions and
   per-article sentiment; free tier covers recent years only.
 - **Arctic Shift** — Reddit discussion (r/wallstreetbets) sliced per move

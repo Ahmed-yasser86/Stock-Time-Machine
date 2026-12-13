@@ -11,8 +11,8 @@ only cache with a TTL.
 
 Patterns in use: cache-aside, read-through memoization, versioned
 memoization, content-addressed memoization, write-through index,
-refresh-ahead guard, TTL. No distributed cache (single-instance
-deployment; see limitations below).
+refresh-ahead guard, TTL. No distributed cache: the optional shared Redis
+budget is rate limiting, not caching (see [rate limiting](rate-limiting.md)).
 
 ## 1. Persistent fact cache (SQL Server as cache, providers as source)
 
@@ -119,9 +119,9 @@ changes at runtime.
   saves correctness at write time, not the double spend. A per-key
   single-flight guard around the miss path is the highest-value future
   improvement.
-- **Single-instance assumption.** The quote cache is in-process
-  `IMemoryCache`; a second API instance needs `IDistributedCache` or
-  sticky sessions.
+- **Single-instance assumption for the quote cache.** The quote cache is
+  in-process `IMemoryCache`; a second API instance needs `IDistributedCache` or
+  sticky sessions. The shared Redis rate-limit budget does not change this.
 - **No negative caching.** Persistently failing/empty windows cost a
   live attempt per investigation; only the in-request failure guards and
   throttle-aware skip mitigate it.
@@ -130,8 +130,8 @@ changes at runtime.
 
 ## 8. Tests that pin caching behavior
 
-`HistoricalDataRepositoryTests` (14: dedupe, global article ids),
-`RelevanceGateTests` (31: verdict precedence, stale-stamp re-judgment,
+`HistoricalDataRepositoryTests` (dedupe, global article ids),
+`RelevanceGateTests` (verdict precedence, stale-stamp re-judgment,
 store-failure resilience), `AiNarrativeTests` (embedding ceiling,
-cache-hit paths), `HypeTests` (indexer paths), `RateLimiterTests` (11).
-See [testing](testing.md).
+cache-hit paths), `HypeTests` (indexer paths), `RateLimiterTests`.
+See [testing](engineering/testing.md) for current counts.

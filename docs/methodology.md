@@ -15,7 +15,7 @@ never mix.
   post-cutoff coverage. Displayed only in quarantined aftermath panels,
   never fed back into analysis.
 
-The corpus has documented holes (see [limitations](limitations.md)), so the
+The corpus has documented holes (see [limitations](research/limitations.md)), so the
 honest claim is always "available up to a defined point-in-time cutoff" —
 never "exactly as it stood."
 
@@ -67,7 +67,7 @@ excludes post-peak members.
 Absence is a named state, never a zero: layers read missing/empty/unavailable;
 triggers requiring missing inputs do not fire; empty results distinguish
 cache-only empty, live-fetch-zero, and fetch-failed. See
-[limitations](limitations.md) for verified coverage holes.
+[limitations](research/limitations.md) for verified coverage holes.
 
 ## Open directions
 

@@ -14,6 +14,10 @@ All windows use the GDELT news source. The main reconstruction uses
 2026-06-15**, whose pre-peak legal/regulatory threads fire the `regulatory-overhang`
 signal. Compare uses the two-pick maximum (MSFT vs NVDA).
 
+!!! note "Captions describe the captured session"
+    Counts in the captions below (filings, admitted news, shared trading days)
+    are what the screenshots show at capture time, not current pipeline output.
+
 ## Setup and landing
 
 | File | What it shows |

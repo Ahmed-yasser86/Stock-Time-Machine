@@ -24,11 +24,9 @@ Running the three suites in this worktree:
     environment limitation, not retried away or hidden.
 
 !!! note "Older snapshots are not the current count"
-    The reference page `docs/testing.md` was written at **461 tests / 38
-    classes** and is kept as a snapshot of the suite's shape and conventions.
-    The suite has since grown past 900 tests (the research wave added project
-    and audit coverage). Trust the verified table above for counts; use the
-    snapshot for the per-area intent.
+    The older `docs/testing.md` page has been retired to a pointer; its per-area
+    intent is preserved in git history. Trust the verified table above for
+    counts and the conventions below for how the suite is written.
 
 ## What the suite pins
 

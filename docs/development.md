@@ -9,10 +9,10 @@
 ## Secrets (never committed)
 
 `dotnet user-secrets --project backend/StockTimeMachine.Web set <key> <value>`
-for: `AlphaVantage:ApiKey`, `Gdelt:ApiKey`, `MarketAux:ApiKey`,
-`Gemini:ApiKey`, `Jina:ApiKey`, `Qdrant:ApiKey` + `Qdrant:Host`,
-`TradingOptions:FinnhubToken`. The app runs degraded without them (honest
-empty states), never broken.
+for: `AlphaVantage:ApiKey`, `TwelveData:ApiKey`, `Gdelt:ApiKey`,
+`MarketAux:ApiKey`, `Gemini:ApiKey`, `Jina:ApiKey`, `Qdrant:ApiKey` +
+`Qdrant:Host`, `TradingOptions:FinnhubToken`. The app runs degraded without
+them (honest empty states), never broken.
 
 ## Run
 
@@ -30,14 +30,21 @@ outputs — stop it first). Frontend builds needing memory:
 ## Gates
 
 ```powershell
-dotnet test backend/StockTimeMachine.Tests/StockTimeMachine.Tests.csproj  # suite green
+dotnet test backend/StockTimeMachine.Tests/StockTimeMachine.Tests.csproj
+dotnet test backend/StockTimeMachine.Evaluation.Tests/StockTimeMachine.Evaluation.Tests.csproj
+dotnet test backend/StockTimeMachine.RealBenchmark.Tests/StockTimeMachine.RealBenchmark.Tests.csproj
 npx --prefix frontend tsc --noEmit
 npm --prefix frontend run build
+npm --prefix frontend test
 .\scripts\verify.ps1   # end-to-end gate where available
 ```
 
 ## Data operations
 
+- Schema changes: versioned EF Core migrations
+  (`dotnet ef database update --project backend/StockTimeMachine --startup-project backend/StockTimeMachine.Web`)
+  after a verified database backup. Startup applies `MigrateAsync` for relational
+  stores; non-relational test providers keep `EnsureCreated`.
 - Company directory refresh: `scripts/refresh-company-directory.ps1`
   (SEC mirror + curated overlay).
 - Regulatory backfill: back up the table first

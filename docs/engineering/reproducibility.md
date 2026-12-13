@@ -146,6 +146,15 @@ These are stated because the artifact is absent, not because the result is doubt
 - SENTiVENT has almost no dates (26/288), so time-disjoint evaluation is only possible for EDT and SENTiFM.
 - Quota, not compute, bounds how much can be re-embedded in a day.
 
+## 5. Schema and migrations
+
+Schema changes are versioned EF Core migrations on a baselined database
+(`backend/StockTimeMachine/Infrastructure/Persistence/Migrations`). Startup
+calls `MigrateAsync` for relational stores and `EnsureCreated` for non-relational
+test providers. Applying migrations is procedural: take a verified backup first.
+Backfill endpoints also ship with table backups, so re-running history is logged,
+never silent.
+
 ## Cross-references
 
 - [Testing and QA](testing.md)

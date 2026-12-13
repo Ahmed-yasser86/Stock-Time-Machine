@@ -89,11 +89,21 @@ verbatim.
 ## Aftermath
 
 - **Problem:** show what followed without letting it leak backward.
-- **Inputs:** recorded closes after each peak, frozen at harvest.
-- **Method:** first→last realized moves aggregated (median/high/low);
-  collapsed behind click with disclaimers; DTOs carry no forecast fields.
-- **Output:** per-case reaction closes + aggregate panel.
-- **Interpretation:** description of what happened after similar shapes —
-  base rates to think with, not predictions.
-- **Limitation:** small, megacap-skewed sample;
+- **Inputs:** recorded closes after each peak, frozen at harvest, plus benchmark
+  closes (SPY and the sector SPDR ETF) when available.
+- **Method:** primary figure is the **+5 trading-day** move from the last close
+  at/before the peak; cases with fewer than five post-peak closes are excluded
+  and counted, never padded. Market-adjusted, sector-adjusted and market-model
+  (`alpha`/`beta` estimated on 120 pre-event returns with a 5-day gap) figures
+  are reported with an explicit `adjustmentStatus`
+  (`market-model | market-adjusted | unadjusted | unreliable`). The original
+  variable first→last window is retained as a labelled secondary, not comparable
+  across cases. Aggregates are median/high/low, collapsed behind a click with
+  disclaimers; DTOs carry no forecast fields.
+- **Output:** per-case reaction closes plus the aggregate panel with n per
+  figure.
+- **Interpretation:** description of what happened after similar shapes - base
+  rates to think with, not predictions.
+- **Limitation:** small, megacap-skewed sample; benchmark adjustment is
+  implemented and unit-tested but its real-data series are NEEDS-LIVE;
   distributions, not estimates.

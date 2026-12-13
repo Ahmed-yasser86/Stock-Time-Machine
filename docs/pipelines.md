@@ -20,7 +20,8 @@ directory → SEC EDGAR profile by CIK → Finnhub fallback → transient
 unsaved object. Unknown symbols never burn provider quota (live price fetch
 requires CIK-backed identity).
 
-**Stages:** resolve company → prices (DB-first; live fetch only on miss) →
+**Stages:** resolve company → prices (Twelve Data primary when configured,
+Alpha Vantage fallback; DB-first, live fetch only on miss) →
 filings (SEC EDGAR, date eligibility) → news (cache read, then at most one
 live fetch per empty window) → social (single per-investigation fetch) →
 snapshot assembly (each section cutoff-filtered) → aftermath appended from
@@ -429,8 +430,8 @@ page, enforced by keeping the dimensions separate.
 
 Long runs persist as jobs first (disconnect-safe, 60-minute timeout, 7-day
 prune) and stream SSE stages. One global adaptive limiter paces providers
-(Alpha Vantage 12s, GDELT batches of 2, Gemini 30k TPM shared) with
-Retry-After backoff (max 5 attempts); quota, not compute, binds live use.
+(Twelve Data 7.5s, Alpha Vantage 12s, GDELT batches of 2, Gemini 30k TPM shared)
+with Retry-After backoff (max 5 attempts); quota, not compute, binds live use.
 
 ---
 

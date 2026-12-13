@@ -11,7 +11,7 @@ journalists, and researchers routinely reason from outcomes backward. There
 is no widely available instrument that rebuilds the information environment
 available up to a defined point-in-time cutoff — prices, filings, news, and
 discussion — with proof of what was knowable and what was not. (Corpus gaps
-are documented, not hidden; see [limitations](limitations.md).)
+are documented, not hidden; see [limitations](research/limitations.md).)
 
 ## How it works
 
@@ -45,7 +45,7 @@ sweep — is catalogued in the [screenshot gallery](screenshots/README.md).
 
 Proof of concept running on real data with real results: a frozen case
 registry across multiple symbols, a green backend suite, live provider integrations
-(Alpha Vantage, SEC EDGAR, GDELT, MarketAux, Finnhub) with quota discipline
+(Twelve Data, Alpha Vantage, SEC EDGAR, GDELT, MarketAux, Finnhub) with quota discipline
 and honest degradation. Full investigations take 10–20 minutes; the demo
 queries in the [project home](index.md) return in seconds against warmed caches.
 

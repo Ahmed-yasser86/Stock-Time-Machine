@@ -53,6 +53,7 @@ flowchart TB
     end
 
     subgraph External["External services (metered)"]
+        TD["Twelve Data"]
         AV["Alpha Vantage"]
         SEC["SEC EDGAR"]
         GDELT["GDELT Project / Cloud"]
@@ -69,12 +70,12 @@ flowchart TB
     API --> JOBS
     CORE --> SQL
     CORE --> QD
-    CORE --> AV & SEC & GDELT & MA & AS & FH & GEM & JINA & FB
+    CORE --> TD & AV & SEC & GDELT & MA & AS & FH & GEM & JINA & FB
 
     classDef stm fill:#dbeafe,stroke:#1e40af,color:#1e3a8a;
     classDef ext fill:#fef3c7,stroke:#92400e,color:#78350f;
     class UI,API,CORE,JOBS stm;
-    class AV,SEC,GDELT,MA,AS,FH,GEM,JINA,FB ext;
+    class TD,AV,SEC,GDELT,MA,AS,FH,GEM,JINA,FB ext;
 ```
 
 Every external is optional: without a key the capability degrades to an honest

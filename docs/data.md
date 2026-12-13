@@ -7,9 +7,10 @@
   profiles. A
   failed save once voided whole investigations; provider strings are now
   normalized and clamped at the single write path.
-- **Market prices** — Alpha Vantage daily bars, DB-first, CIK-gated live
-  fetch (unknown symbols never burn quota). Raw, unadjusted; splits and
-  dividends are not accounted for — stated everywhere prices appear.
+- **Market prices** - Twelve Data daily bars when configured, Alpha Vantage as
+  the fallback, DB-first and CIK-gated live fetch (unknown symbols never burn
+  quota). Raw, unadjusted; splits and dividends are not accounted for - stated
+  everywhere prices appear.
 - **News/articles** — one row per URL globally (`gdc-`/`av-` hash ids), so
   the same story under two symbols is stored once. GDELT Cloud rows are
   title-only (upstream carries no body); MarketAux rows carry descriptions.

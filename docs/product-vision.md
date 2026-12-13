@@ -45,7 +45,7 @@ what narratives were visible, what evidence existed." Increasing the
 resolution of that capability is the natural next layer: richer
 per-item provenance, corpus and version history at fetch time, broader
 source coverage, and longer horizons where provider coverage thins
-(see [limitations](limitations.md) for current corpus bounds).
+(see [limitations](research/limitations.md) for current corpus bounds).
 
 ## 2. From threads to narrative lifecycles
 
