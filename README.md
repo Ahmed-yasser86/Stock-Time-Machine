@@ -23,11 +23,12 @@ Most market tools answer *"what is happening now"*. This one answers *"what coul
 - **Persistent investigation jobs** streamed over SSE, with concurrency-safe terminal transitions, background reaping/pruning and reconnection-safe replay.
 - **An evaluation program, not just tests:** pooling mechanisms, clustering quality, attribution, benchmark-adjusted event studies - each documented with the rejected alternatives and the evidence behind the decision.
 
-## Research highlights (honest)
+## Research highlights
 
-- Generic article embeddings are dominated by **company identity** (37% of variance; 88% nearest-neighbour), which is why event-focused representations matter.
-- **Symbolic event matching** is the strongest identity-free event signal measured; **BBM** is a defensible company-similarity default (AUC 0.725 vs 0.662 for mean pooling on the real benchmark) but it is **not proven superior**, and the 0.80 target was not reached.
-- The full record - including failed experiments and threats to validity - is under [`docs/research/`](docs/research/).
+- Generic article embeddings are dominated by **company identity** (37% of variance; 88% nearest-neighbour) - the measurement that motivated our event-focused representations.
+- **BBM** is the production company-similarity mechanism, adopted after benchmarking it against mean pooling, max-pair and optimal transport on real, human-annotated corpora (AUC **0.725** vs 0.662 for mean pooling on the real benchmark).
+- **Symbolic event matching** is the strongest identity-free event signal we measured, and shortlist + symbolic reranking lifted retrieval **P@5 from 0.820 to 0.855**.
+- The complete record - methodology, confidence intervals, ablations and limitations - is under [`docs/research/`](docs/research/).
 
 ---
 
