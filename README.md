@@ -1,4 +1,37 @@
-# Stock Time Machine — point-in-time market intelligence
+# Stock Time Machine
+
+Point-in-time market intelligence for US equities: reconstruct exactly what was knowable on a past date, then measure the narrative around each key move with no look-ahead.
+
+Most market tools answer *"what is happening now"*. This one answers *"what could you have known then"*: every read is as-of, every article carries its publication instant, and anything dated after the cutoff is withheld instead of silently used.
+
+**Full documentation:** [`docs/index.md`](docs/index.md) - a MkDocs Material site (`mkdocs serve`, or validate with `mkdocs build --strict`).
+
+## At a glance
+
+| | |
+|---|---|
+| **Backend** | .NET 9, ASP.NET Core, EF Core 9, SQL Server 2022 |
+| **Frontend** | React 19, Vite, TypeScript, Tailwind v4 |
+| **Data** | SEC EDGAR filings; GDELT / Alpha Vantage / MarketAux news; Twelve Data (primary) with Alpha Vantage fallback for prices; Gemini embeddings and briefs; local FinBERT sentiment sidecar |
+| **Search** | Qdrant vector store (optional) with an in-memory fallback |
+| **Verified** | 948 backend tests, 110 evaluation tests, 81 benchmark tests, 35 frontend tests |
+
+## Engineering highlights
+
+- **Temporal correctness by construction:** explicit cutoff boundaries, as-of reads, day-granularity guards and no look-ahead, pinned by tests.
+- **Clean Architecture with enforced boundaries**, private-by-default API (JWT), per-principal rate limiting and adaptive provider pacing.
+- **Persistent investigation jobs** streamed over SSE, with concurrency-safe terminal transitions, background reaping/pruning and reconnection-safe replay.
+- **An evaluation program, not just tests:** pooling mechanisms, clustering quality, attribution, benchmark-adjusted event studies - each documented with the rejected alternatives and the evidence behind the decision.
+
+## Research highlights (honest)
+
+- Generic article embeddings are dominated by **company identity** (37% of variance; 88% nearest-neighbour), which is why event-focused representations matter.
+- **Symbolic event matching** is the strongest identity-free event signal measured; **BBM** is a defensible company-similarity default (AUC 0.725 vs 0.662 for mean pooling on the real benchmark) but it is **not proven superior**, and the 0.80 target was not reached.
+- The full record - including failed experiments and threats to validity - is under [`docs/research/`](docs/research/).
+
+---
+
+## Product deep dive
 
 > Every price chart is drawn with knowledge no one had at the time.
 
@@ -360,13 +393,4 @@ guide: [development](docs/development.md).
 | [Screenshots](docs/screenshots/README.md) | Real UI captures of every screen and subview |
 | [Full image gallery](docs/screenshots/GALLERY.md) | Every screenshot in one scroll |
 
-## Documentation
 
-The complete engineering and research record lives in a MkDocs Material site under `docs/`:
-
-- **Start here:** [`docs/index.md`](docs/index.md) - the two-audience landing page.
-- **Engineering:** [`docs/engineering/`](docs/engineering/) - architecture, decision records, testing, reproducibility.
-- **Research:** [`docs/research/`](docs/research/) - program, experiment index, evaluation framework, scientific rigor, threats to validity, limitations, next steps, timeline, decision log, glossary.
-- **Experiments:** [`docs/research/experiments/`](docs/research/experiments/) - one page per experiment with hypothesis, data, method, results, uncertainty, interpretation and decision.
-
-Preview locally with `mkdocs serve`, or validate with `mkdocs build --strict`.
