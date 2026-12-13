@@ -1,7 +1,7 @@
 # Timeline
 
-Reconstructed from git history (280 commits across all branches, 2026-09-02
-to 2026-12-12), the build history, and the dated reports. Dates are the
+Reconstructed from git history (287 commits across all branches, 2026-09-02
+to 2026-12-13), the build history, and the dated reports. Dates are the
 repository's own dates. The shape is three phases, not a straight line.
 
 ```mermaid
@@ -14,7 +14,7 @@ flowchart LR
     subgraph P2["Phase 2 - November 2026 (2 commits)"]
         E["Screenshot gallery<br/>and visual showcase"]
     end
-    subgraph P3["Phase 3 - December 2026 (134 commits)"]
+    subgraph P3["Phase 3 - December 2026 (141 commits)"]
         F["Backlog audit<br/>and execution waves"] --> G["Security, perf,<br/>migrations, auth"]
         G --> H["Scientific audit<br/>SCI-001..015"]
         H --> I["Clustering, pooling,<br/>attribution, adaptive<br/>threshold studies"]
@@ -39,7 +39,7 @@ flowchart LR
 | 2026-12-10 | `BACKLOG.md` created from a read-only evaluation. Execution waves: GDELT fix, compression, no-tracking reads, inbound throttling, job capacity, single news read, signal index, AI-cache batching, Redis shared budget, EF migrations + rowversion, JWT auth, provider failure investigation | `30344ad` ... `cf58c17`, reports `EXECUTION_REPORT.md` |
 | 2026-12-11 | Final review residuals; scientific audit (SCI-002/006/007/008/015 plus aftermath items); clustering evaluation; pooling evaluation; attribution harness; adaptive-threshold study; BBM production/runtime work; frontend metrics review; docs overhaul branch | merges `83dced7`...`9a624f0`, reports in the repository root and `docs/` |
 | 2026-12-12 | Real-world benchmark rebuilt (SENTiVENT, then SENTiFM and EDT), quota-aware embedding, paired cluster inference, max-pair removed, BBM kept, durable benchmark artifacts moved to a shared location | `d9e7987`...`54badc2`, `BENCH_RESUME_REPORT.md`, `docs/narrative-similarity-benchmark.md` |
-| 2026-12-13 | Documentation experience built; suites re-run (924 + 110 + 81) | this site |
+| 2026-12-13 | Per-dimension similarity contract and symbolic event layer integrated behind default-off flags (`cfec348`); documentation site merged to main (`05577c3`) and made the README entry point; site extended with the similarity-layer reference and five new experiment records; suites re-run (948 / 110 / 81 / 35) | `62fca84`, this site |
 
 ## What the timeline says about the work
 

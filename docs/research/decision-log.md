@@ -24,6 +24,12 @@ rate limits) live in the [engineering decision log](../engineering/decisions.md)
 | R-014 | 2026-12-12 | Remove max-pair as a similarity mechanism | max-pair was a foil, not a winner; ANN is retrieval only | breaking API change; residuals RES-001..006 |
 | R-015 | 2026-12-12 | Keep article weights for duplicates | sqrt +0.013 [-0.010,0.037]; unequal -0.033 [-0.109,0.016] | multiplicity fix recorded, not implemented |
 | R-016 | 2026-12-13 | Build a two-audience documentation site with MkDocs Material | installed toolchain; static/accessible/GitHub-readable | this site; no production change |
+| R-017 | 2026-12-13 | Remove max-pair as a similarity mechanism everywhere | final BBM phase: BBM never worse, max-pair never the winner | raw article-pair cosine is the retrieval gate only; `BestMatch` is BBM; breaking DTO change |
+| R-018 | 2026-12-13 | FinBERT: reject E1, accept E2 narrowly as a companion event view, reject E3 | E1 -0.205 [-0.405,+0.004]; E2 event +0.100 [+0.012,+0.192]; E3 +0.024 [-0.015,+0.065] | no production change; symbolic stays the event primitive |
+| R-019 | 2026-12-13 | Adopt a dimension-specific multi-view layer, not one fused vector | symbolic event 0.724; retrieval rerank +0.034; company-level CI spans 0 | engineering recommendation; thresholds per view |
+| R-020 | 2026-12-13 | Keep P1; consider P5 taxonomy only for coverage/type views; no few-shot | P5 F1 +0.105 at precision -0.078; subtype AUC -0.017; few-shot no transfer | schema work is the next step, not more prompt wording |
+| R-021 | 2026-12-13 | Ship the per-dimension contract behind default-off flags | flag-off payload byte-identical; event extractor accuracy unmeasured | contract plumbing ready for design review; event dimension and rerank NOT production-ready |
+| R-022 | 2026-12-13 | Never quote a single end-to-end improvement percentage | event/retrieval improved, topical equal, company not demonstrated | a weighted utility is a product choice, not a finding |
 
 ## How to read the ledger
 

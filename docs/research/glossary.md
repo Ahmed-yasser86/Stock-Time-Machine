@@ -27,6 +27,14 @@ the general literature.
 
 **Calibration** - whether predicted probabilities match observed frequencies (reliability bins, Brier score, ECE).
 
+**Chamfer similarity** - event-unit late-interaction score: average of the two directed best-match means. Matches BBM to three decimals on the SENTiVENT event target at higher cost.
+
+**\[CLS\] embedding** - FinBERT's 768-d pooled document vector (mean over 512-token chunks, L2-normalized). A companion event view, not a replacement for raw embeddings.
+
+**Company identity** - in the contract, lexical token Jaccard between two threads' text, with the directory match as a separate `metadata_exact` secondary. Explicitly not a semantic claim.
+
+**Coverage** - 0..1 share of the input that carried a usable representation for a dimension (e.g. articles with a matched event family). Zero coverage is reported, never hidden.
+
 **Case (hype case)** - a frozen dossier for one significant move: pre-peak threads, regime path, sentiment, evidence counts, version stamps.
 
 **Cluster bootstrap** - resampling at the independent-unit level (companies) rather than at the observation level (pairs).
@@ -37,7 +45,13 @@ the general literature.
 
 **Decision uncertainty (`dc-v1`)** - 0-100 descriptive composite of coverage (0.35), conflict (0.35) and instability (0.30), renormalized over measured components. A proxy, not modelled risk.
 
+**Dimension score** - one entry of the similarity contract: nullable score, primary matcher, secondary matchers, n, coverage, null percentile, null n, explanation and an optional reason. A null is not a zero.
+
 **Effective n** - number of distinct companies in an evaluation. A conservative independent-unit count, not a variance-based design effect.
+
+**Event family** - one of 16 closed financial event categories (plus `other`, a coverage gap never stored as an event).
+
+**Event-unit BBM** - bidirectional best match over per-event vectors. A companion to the symbolic event score, not the event primitive.
 
 **Evidence hierarchy (L0-L6)** - from assertion (L0) and code fact (L1) through synthetic (L3), real unlabelled (L4), human-labelled (L5) to independent replication (L6).
 
@@ -69,9 +83,13 @@ the general literature.
 
 **NMI** - normalized mutual information between partitions; not chance-corrected the way ARI is.
 
+**Null percentile** - a score's mid-rank inside the comparison's own population of scored thread pairs (ties count half). A rank, not a probability; null below two scored pairs.
+
 **Over-merge** - `1 - size-weighted purity`: how much a predicted cluster mixes true narratives.
 
 **Over-split** - mean per-narrative `1 - largest predicted share`: how much a true narrative is fragmented.
+
+**Out-of-fold (OOF)** - an estimate on held-out folds only: a model is fitted on pairs whose companies are both outside the fold and scored on pairs whose companies are both inside it. Prevents a fitted view from being evaluated on its own training rows.
 
 **Permutation null** - the distribution of a statistic under relabelling. Its validity depends on the exchangeability assumed.
 
@@ -89,6 +107,8 @@ the general literature.
 
 **Resemblance** - vector retrieval of historically similar cases. Discovery, not proof; match kind is labelled (strong / pattern / narrative).
 
+**Retrieval gate** - the raw article-pair cosine threshold (0.70) that decides which thread pairs enter the candidate set. It is not a similarity verdict; displayed pairs are ranked by BBM.
+
 **Rotation null** - a random-rotation null. Anti-conservative on real embeddings; rejected as the calibration null.
 
 **SCI-xxx** - backlog IDs for scientific-validity items (see [experiment index](experiment-index.md)).
@@ -100,6 +120,8 @@ the general literature.
 **Silhouette** - a cluster-separation score. Zero by convention for k=1 and all-singleton partitions, which makes it misleading there.
 
 **Single linkage** - merge by maximum pairwise similarity. Chains distinct narratives through bridge articles; retired.
+
+**Symbolic event layer** - exact set arithmetic over closed event families per article (Jaccard + multiset Jaccard), with thread BBM as the embedded companion. Behind `Similarity:SymbolicEventLayer`, default off; its production extractor is lexical and unmeasured.
 
 **Supporter** - a previously frozen case with the same trigger and a peak no later than the explained peak, used in aftermath aggregation.
 

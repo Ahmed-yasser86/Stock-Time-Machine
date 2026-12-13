@@ -74,6 +74,7 @@ flowchart LR
 | Is bidirectional best match (BBM) the best pooling mechanism? | <span class="status status-inconclusive">Not established</span> | BBM is kept because no alternative is significantly better on both real corpora. |
 | Do the six triggers have measured precision/recall? | <span class="status status-inconclusive">Not measured</span> | The LLM reference-label route failed its reliability gate (alpha < 0.6). |
 | Is aftermath benchmark-adjusted? | <span class="status status-experimental">Experimental</span> | Market-model adjustment is implemented and unit-tested; real-data measurement is pending. |
+| Is the per-dimension similarity layer validated? | <span class="status status-experimental">Experimental</span> | The contract is inert by default and the flag-off payload is unchanged. The symbolic event view is the best measured event representation (0.724), but the production extractor is a lexical proxy with unmeasured accuracy, and the event dimension and rerank are not production-ready. |
 
 The full picture, including failures, is in the
 [experiment index](research/experiment-index.md).
@@ -82,10 +83,14 @@ The full picture, including failures, is in the
 
 - .NET 9 / ASP.NET Core backend, React 19 + TypeScript frontend, SQL Server
   2022 cache, Qdrant Cloud vectors, FinBERT sidecar, Gemini embeddings.
+- Similarity is layered: raw embeddings for company threads and retrieval,
+  bidirectional best match (BBM) for displayed ranking, and an optional
+  symbolic event dimension behind default-off flags.
 - 10 .NET projects (2 production, 5 research harnesses, 3 test suites) beside
   a quarantined legacy tree, and 8 frontend page components.
-- Verified test suites on 2026-12-13: **924** backend tests, **110**
-  Evaluation tests, **81** RealBenchmark tests - **1,115 passed, 0 failed**.
+- Verified test suites on 2026-12-13: **948** backend tests, **110** Evaluation
+  tests, **81** RealBenchmark tests and **35** frontend tests - **1,174 passed,
+  0 failed**.
 
 <span class="status status-experimental">Proof of concept</span>
 <span class="status status-accepted">Real product implementation</span>

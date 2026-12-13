@@ -400,13 +400,15 @@ source.
 
 **Stages:** common trading days only (dropped days counted, never
 interpolated) → each series indexed to 100 on the first shared day →
-thread pairs with cohesion-A/B, cross mean/max, shared terms, full member
+thread pairs with cohesion-A/B, cross-thread mean and BBM, shared terms, full member
 ids + canonical URLs → vocabulary overlap kept as a separate weaker layer →
 sector rows run the full pipeline independently with failure-isolated and
 explained error rows.
 
-**Rules:** max-pair cosine ≥ 0.70 ranks candidates; duplicates excluded and
-counted; no pooled verdicts, rankings, or cross-company causation anywhere.
+**Rules:** raw article-pair cosine ≥ 0.70 is the candidate-retrieval gate only;
+displayed pairs are ranked by bidirectional best match (BBM), then cross-thread
+mean; duplicates excluded and counted; BH-adjusted p-values over every tested
+pair; no pooled verdicts, cross-company rankings, or causation anywhere.
 
 **Representation:** aligned chart + window stats + pair cards with member
 drill-down + per-row peaks/signals/completeness.

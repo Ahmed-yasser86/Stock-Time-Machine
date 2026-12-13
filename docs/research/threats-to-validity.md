@@ -66,7 +66,7 @@ it, and what remains. Categories follow the standard design taxonomy.
 | Threat | Mitigation | Residual |
 |---|---|---|
 | Overclaiming in prose | anti-overclaiming table in [Scientific rigor](scientific-rigor.md) | reviewers must keep enforcing it |
-| Stale documentation | this site distinguishes snapshots from current verified counts | existing reference pages may still be stale (e.g. max-pair wording) |
+| Stale documentation | this site distinguishes snapshots from current verified counts; the flagged max-pair reference pages were corrected | residual product copy and comments (RES-001..RES-003) may still lag |
 | Missing artifacts | results marked as sourced only to a summary | some conclusions cannot be independently re-derived |
 | Confusing research prototype with production | status badges and isolation diagram | readers may still conflate the harness with the product |
 | Reviewer shares the model family | independent reviewer agents + human-verification list | LLM agreement is not independent evidence |

@@ -28,6 +28,11 @@ strongest single number it produced. Statuses are assigned conservatively:
 | E-09 | [Aftermath](experiments/aftermath.md) | what followed, benchmark-adjusted? | registry cases + SPY/sector ETF | <span class="status status-experimental">Experimental</span> | fixed 5-day horizon and market model implemented and tested; real series NEEDS-LIVE |
 | E-10 | [Statistical audit](experiments/statistical-audit.md) | are the statistical surfaces calibrated? | 1,083 article vectors, 13 symbols, one live window | <span class="status status-diagnostic">Diagnostic</span> | 0.70 = 95.6th null percentile; 11 of 22 regime pairs survive a block null; weights stable |
 | E-11 | [Structural invariance](experiments/structural-invariance.md) | is the structure stable under resampling? | real corpus partition | <span class="status status-accepted">Accepted</span> | bootstrap ARI 0.922 (p5 0.779); silhouette 0.762 vs null -0.070 (p=0.005) |
+| E-12 | [FinBERT evaluation](experiments/finbert-evaluation.md) | does FinBERT add signal? | 167 SENTiVENT articles, 13,861 pairs | <span class="status status-rejected">E1 Rejected</span> <span class="status status-accepted">E2 Accepted narrowly</span> <span class="status status-inconclusive">E3 No gain</span> | polarity below chance on the existing stance probe; `[CLS]` event AUC +0.100 [+0.012, +0.192]; no fusion gain |
+| E-13 | [End-to-end comparison](experiments/end-to-end-comparison.md) | old vs new complete pipeline | 167 articles, 30 companies | <span class="status status-inconclusive">Inconclusive</span> | event +0.194 (p<0.001), P@5 +0.034 (p<0.001), topical equal, company-level +0.065 (CI spans 0) |
+| E-14 | [Multi-view architecture](experiments/multiview-architecture.md) | one fused score or per-dimension views? | 167 articles, 11 views + oracle | <span class="status status-inconclusive">Inconclusive</span> <span class="status status-accepted">Event view accepted</span> | symbolic event 0.724 [0.659, 0.788]; retrieval rerank +0.034; no company-level gain |
+| E-15 | [Production integration](experiments/production-integration.md) | can the contract ship safely? | production code + 1,174 tests | <span class="status status-experimental">Experimental</span> | flags default off; flag-off payload byte-identical; event extractor accuracy unmeasured |
+| E-16 | [Prompt engineering P1-P5](experiments/prompt-engineering.md) | does better prompting improve extraction? | 835 extraction calls, 5 variants | <span class="status status-rejected">Rejected (primary)</span> <span class="status status-accepted">P5 coverage only</span> | P5 family F1 +0.105 [+0.074, +0.138] at precision -0.078; no subtype AUC gain |
 
 ## Backlog scientific items (SCI-00x)
 
@@ -57,6 +62,10 @@ Each experiment page names its artifact. The short version:
   `REAL_DATA_EVALUATION.md`, `BENCH_RESUME_REPORT.md`,
   `ATTRIBUTION_INVESTIGATION.md`, `docs/SCIENTIFIC_AUDIT.md`,
   `docs/narrative-similarity-benchmark.md`.
+- Research-worktree reports (not committed): `MULTIVIEW_REPORT.md`,
+  `ARCHITECTURE_IMPLEMENTATION_REPORT.md`, `ARCHITECTURE_RECOMMENDATION.md`,
+  `FINBERT_EVALUATION.md`, `PROMPT_STUDY_REPORT.md`,
+  `PRODUCTION_INTEGRATION_REPORT.md`, `E2E_COMPARISON_REPORT.md`.
 - Machine artifacts (external, not committed): the benchmark
   `manifest.json`, `report.json`, `units.jsonl`, `pairs.jsonl`,
   `embedding-cache.jsonl` under `<artifacts>/benchmark/`.

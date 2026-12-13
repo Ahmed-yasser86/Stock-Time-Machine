@@ -387,7 +387,7 @@ guide: [development](docs/development.md).
 | [Caching](docs/caching.md) | Cache patterns, invalidation story, quotas, limitations |
 | [API](docs/api.md) | Endpoint reference: routes, payloads, SSE events, throttling |
 | [Reproducibility](docs/reproducibility.md) | Version stamps, re-runs, byte-identical guarantees |
-| [Testing](docs/testing.md) | 461 tests / 38 classes: invariants pinned per area, conventions |
+| [Testing](docs/engineering/testing.md) | 948 backend / 110 evaluation / 81 benchmark / 35 frontend tests: invariants pinned per area, conventions |
 | [Thread clustering](docs/thread-clustering.md) | Average-linkage decision: A/B evidence, traceability, verification |
 | [Limitations](docs/limitations.md) | Corpus holes, uncertainty scoping, what the system does not claim |
 | [Development](docs/development.md) | Local setup, secrets, scripts, contributor notes |

@@ -14,10 +14,14 @@ These are backed by code, tests, or real-corpus measurement:
   aftermath panels; the frozen case carries only pre-peak content.
 - **Deterministic core.** Clustering given vectors, trigger predicates, regime
   tertiles, sentiment rules and uncertainty math are pure and reproducible.
-- **Offline hermetic test suite.** 1,115 tests across three suites passed on
-  2026-12-13 with zero network.
+- **Offline hermetic test suite.** 1,174 tests across four suites (948 backend,
+  110 Evaluation, 81 RealBenchmark, 35 frontend) passed on 2026-12-13 with zero
+  network.
 - **Honest degradation.** Missing provider keys/layers become named empty
   states; triggers requiring missing inputs do not fire.
+- **The per-dimension contract is inert by default.** Every similarity flag is
+  off and the flag-off JSON payload is byte-identical; this is a safety property,
+  proven at the serialization boundary, not a validation of the event layer.
 - **Average linkage beats single linkage on the measured NVDA case** (43 vs 9
   threads; blob 164 vs 38 largest; median similarity ~0.79 vs 0.70).
 - **Production clustering is stable under 80% subsampling** on every real
@@ -39,6 +43,10 @@ Evidence points one way but does not close the question:
   benchmark series are pending.
 - **Multiplicity control in pair search.** The machinery is implemented and
   validated; the live family size is not measured.
+- **FinBERT `[CLS]` as a companion event view.** Event AUC +0.100 [+0.012,
+  +0.192] - a marginal lower bound that needs replication.
+- **P5's closed taxonomy for coverage/type-level views.** Family F1 +0.105,
+  but at a significant precision cost and without a subtype AUC gain.
 
 ## Unresolved
 
@@ -56,6 +64,13 @@ Evidence points one way but does not close the question:
   not run.
 - **Is the relevance gate right?** Blocked: user overrides destroy the machine
   verdict, and the review queue is uncertain-only.
+- **Is the production event dimension accurate?** The shipped extractor is a
+  lexical proxy with no measured accuracy against human event labels; the
+  validated 0.724 result used LLM event cards that production does not have.
+- **Does event reranking help in production?** It is implemented behind a
+  third flag and unvalidated on the lexical representation.
+- **Does FinBERT `[CLS]` replicate as a companion event view?** One dataset,
+  one model, marginal CI lower bound +0.012.
 
 ## Known limitations (not expected to disappear)
 
@@ -74,8 +89,14 @@ Evidence points one way but does not close the question:
   (migrations now exist, but apply with backups); full-suite timing flakes on
   strained machines; exchange codes are display-normalized, not preserved
   verbatim.
-- **Documentation debt.** Some reference pages predate the max-pair removal and
-  still describe it (RES-001..RES-004). Markdown is not committed by policy.
+- **Similarity-layer debt.** Contracts are computed per request and not
+  persisted; null percentiles are coarse with few pairs; stance, negation,
+  temporal and framing remain unscored because the schema does not encode them;
+  the event extractor's accuracy is unmeasured; the event dimension and rerank
+  are not production-ready.
+- **Documentation debt.** The tracked reference pages that described max-pair
+  ranking were corrected, but residual product copy and comments remain
+  (RES-001..RES-003), and Markdown is not committed by policy.
 
 ## Current system assessment
 
@@ -85,7 +106,7 @@ flowchart TB
         D1["cutoff integrity"]
         D2["hindsight separation"]
         D3["deterministic core"]
-        D4["hermetic 1,115-test suite"]
+        D4["hermetic 1,174-test suite"]
         D5["honest degradation"]
         D6["average > single linkage (NVDA)"]
     end

@@ -169,7 +169,7 @@ A mechanism replaces BBM only if its paired company-cluster interval against BBM
 
 ## Final decision
 
-**Keep BBM. No production change.** No mechanism met the bar. BBM is significantly better than mean pooling and max-pair on SENTiVENT; on SENTiFM several mechanisms are numerically above BBM with intervals that include zero. Max-pair was removed as a *similarity mechanism* everywhere; ANN remains candidate retrieval only, and the `BestMatch` field is nullable and never a relabelled retrieval cosine.
+**Keep BBM. No production change.** No mechanism met the bar. BBM is significantly better than mean pooling and max-pair on SENTiVENT; on SENTiFM several mechanisms are numerically above BBM with intervals that include zero. Max-pair was removed as a *similarity mechanism* everywhere; ANN remains candidate retrieval only. `BestMatch` is BBM and never a relabelled retrieval cosine (in the hype-resemblance DTO it is nullable, and null when no full-set match exists; in the cross-thread pair DTO it is a non-null BBM score).
 
 ## Reviewer corrections (kept, not rewritten)
 

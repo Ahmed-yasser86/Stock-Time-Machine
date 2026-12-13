@@ -1,6 +1,6 @@
 # Stock Time Machine documentation site.
 # Build: mkdocs build   Serve: mkdocs serve
-# Framework choice and rationale: docs/engineering/architecture.md#10-documentation-stack
+# Framework choice and rationale: docs/engineering/architecture.md#11-documentation-stack
 site_name: Stock Time Machine
 site_description: Point-in-time market intelligence - engineering and research documentation
 site_author: Stock Time Machine contributors
@@ -88,6 +88,7 @@ nav:
   - Engineering:
       - Architecture deep dive: engineering/architecture.md
       - Engineering decisions: engineering/decisions.md
+      - Per-dimension similarity layer: engineering/similarity-layer.md
       - Testing and QA: engineering/testing.md
       - Reproducibility: engineering/reproducibility.md
       - Reference:
@@ -115,6 +116,11 @@ nav:
       - Clustering quality and threshold calibration: research/experiments/clustering-quality.md
       - Narrative pooling mechanisms: research/experiments/narrative-pooling.md
       - Real-world narrative benchmark: research/experiments/real-benchmark.md
+      - Multi-view similarity architecture: research/experiments/multiview-architecture.md
+      - FinBERT evaluation (E1-E3): research/experiments/finbert-evaluation.md
+      - Prompt engineering (P1-P5): research/experiments/prompt-engineering.md
+      - Production integration of the contract: research/experiments/production-integration.md
+      - End-to-end pipeline comparison: research/experiments/end-to-end-comparison.md
       - Adaptive clustering threshold: research/experiments/adaptive-threshold.md
       - Attribution and narrative origin: research/experiments/attribution.md
       - Signal reference-label study (SCI-005): research/experiments/signal-reference-study.md

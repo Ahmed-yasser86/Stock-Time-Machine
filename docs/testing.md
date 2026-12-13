@@ -1,6 +1,11 @@
 # Testing strategy: invariants, not counts
 
-461 tests, 38 classes, green on every push (`dotnet test
+> **Snapshot.** This page records the suite at 461 tests / 38 classes.
+> Current verified counts live in
+> [Testing and QA](engineering/testing.md): 948 backend, 110 Evaluation,
+> 81 RealBenchmark and 35 frontend tests on 2026-12-13.
+
+At the time of this snapshot: 461 tests, 38 classes, green on every push (`dotnet test
 backend/StockTimeMachine.Tests/StockTimeMachine.Tests.csproj`; CI runs the
 same command plus frontend lint + build). The suite is hermetic: xUnit +
 Moq + EF InMemory + `WebApplicationFactory`, stubbed Gemini/providers,

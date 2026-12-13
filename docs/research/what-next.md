@@ -111,8 +111,10 @@ repeat the primary contrasts. Report the rank range per mechanism.
 
 Small, high-value cleanups:
 
-- Update max-pair wording in `MethodologyContent.cs`, `HypeResemblanceService`
-  comments, `Compare.tsx` and tracked reference docs (RES-001..RES-004).
+- ~~Update max-pair wording in tracked reference docs~~ - done for
+  `docs/api.md`, `docs/pipelines.md` and `docs/screenshots/README.md`.
+- Still open: `MethodologyContent.cs`, the `HypeResemblanceService` comment and
+  `Compare.tsx` (RES-001..RES-003).
 - Quote one bootstrap source for the headline BBM interval (RES-006).
 - Release note for the breaking `CrossThreadPair` change (RES-005).
 - Regenerate the stale test-count snapshot in the reference testing page.
@@ -123,10 +125,71 @@ Small, high-value cleanups:
 
 **Resolves.** TEST-008: can the UI be tested end to end?
 
-**Design.** Playwright against a running stack, covering the six pages and the
-honest-empty/error states; seeded data; axe checks. CI budget is the decision.
+**Design.** Playwright against a running stack, covering the routed screens
+(Landing, Investigate, Snapshot, Moves, Compare, Hype, Sector, Methodology) and
+the honest-empty/error states; seeded data; axe checks. CI budget is the decision.
 
 **Blocker.** Framework choice and owner approval.
+
+## 10. Measure the production event extractor
+
+**Resolves.** Is the shipped lexical event dimension accurate?
+
+**Design.** The 167-article SENTiVENT study set already has human event
+annotations. Run `LexicalEventFamilyExtractor` over the same titles and
+descriptions, score family precision/recall/F1 and subtype-parent coverage
+against the human families, and compare with the LLM card baseline
+(precision 0.749, recall 0.339, F1 0.438, coverage 0.530). Report
+company-cluster CIs.
+
+**Decision rule.** If the lexical extractor is at or below its permutation
+chance baseline, the event dimension must not be enabled in any pilot.
+
+**Cost.** Local compute only. **Blocker.** None - this is the cheapest open item.
+
+## 11. Schema fields for the missing dimensions
+
+**Resolves.** Stance, negation and temporal status are at chance even for the
+oracle because the schema does not encode them.
+
+**Design.** Add explicit negation, temporal-status and mention-level event
+profile fields to the extraction schema; re-extract the 167-article set; check
+whether the oracle and the views can now discriminate. Keep the family taxonomy
+versioned.
+
+**Decision rule.** No downstream view is claimed until the oracle beats chance
+on the new fields.
+
+**Cost.** Extraction calls + schema review. **Blocker.** Production schema change
+approval (the contract itself needs none).
+
+## 12. Replicate the FinBERT `[CLS]` companion view
+
+**Resolves.** Is the +0.100 event AUC real or a marginal one-dataset result?
+
+**Design.** Repeat on SENTiFM and EDT where embeddings exist, across repeated
+embedding runs, with the same company-disjoint folds and paired cluster
+bootstrap. Pre-register the primary contrast.
+
+**Decision rule.** A companion view is frozen only if the paired interval
+excludes zero on two independent datasets and survives embedding noise.
+
+**Cost.** Embedding quota. **Blocker.** Free-tier limits.
+
+## 13. Pilot the per-dimension contract with flags on
+
+**Resolves.** Does the contract help a researcher in practice, and does the
+event rerank hurt or help?
+
+**Design.** Enable `PerDimensionContract` only (no event layer) in an internal
+pilot; then, separately, the symbolic layer and rerank. Log which dimensions
+users expand, and run the retrieval evaluation against a labelled query set
+before enabling rerank.
+
+**Decision rule.** No event dimension or rerank in any user-facing environment
+until item 10 and the retrieval check pass.
+
+**Cost.** Small. **Blocker.** Owner approval for a production Web change.
 
 ## What is explicitly *not* next
 

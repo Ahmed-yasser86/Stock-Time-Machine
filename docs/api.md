@@ -105,7 +105,7 @@ Opt-in shared-story brief across exactly 2 picks' cached coverage: articles matc
 
 ## GET /api/timemachine/compare/threads?symbols=&date=&newsSource=
 
-Cross-pick thread pairs ranked by embedding cosine (per-symbol clusters joined by max-pairwise similarity, threshold 0.70, top 10). Each pair carries both titles and its score so users judge every join; empty when AI is off. Scores are similarity, never relatedness proofs.
+Cross-pick thread pairs: candidates are retrieved by raw embedding cosine between article pairs (per-symbol clusters joined at a 0.70 retrieval gate, top 10), then displayed pairs are ranked by bidirectional best match (BBM) over the threads' raw embedding vectors, with cross-thread mean similarity as the secondary order. `bestMatch` is BBM, never a relabelled retrieval cosine; `meanSimilarity` averages every distinct cross pair. Each pair carries both titles, both member lists, cohesion and shared terms so users judge every join; empty when AI is off. Raw and Benjamini-Hochberg adjusted p-values are reported over every tested pair. When the per-dimension contract flags are enabled, an optional `dimensions` object is attached; it is omitted entirely when they are off, so the default payload is unchanged. Scores are similarity and retrieval evidence, never relatedness proofs.
 
 ## POST /api/timemachine/copilot/explain
 

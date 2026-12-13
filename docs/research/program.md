@@ -17,6 +17,8 @@ principles that govern the work, and where each question currently stands.
 | RQ6 | Do pre-event information shapes have measurable post-event outcomes once benchmark-adjusted? | Causal inference (descriptive) | [Event study](experiments/event-study.md), [Aftermath](experiments/aftermath.md) |
 | RQ7 | Can narrative origin (who said it first) be attributed from available document metadata? | NLP / provenance | [Attribution](experiments/attribution.md) |
 | RQ8 | Are the system's own statistical surfaces calibrated - nulls, thresholds, multiplicity, weights? | Meta-science | [Statistical audit](experiments/statistical-audit.md) |
+| RQ9 | Which representation serves each similarity dimension, and does per-dimension scoring beat one fused vector? | Representation learning | [Multi-view](experiments/multiview-architecture.md), [FinBERT](experiments/finbert-evaluation.md), [End-to-end](experiments/end-to-end-comparison.md) |
+| RQ10 | Can better prompting close the extraction gap? | NLP extraction | [Prompt engineering](experiments/prompt-engineering.md) |
 
 RQ1 is answered by construction and tests; RQ2-RQ8 are answered (or explicitly
 left unanswered) by the experiments.
@@ -65,15 +67,19 @@ flowchart LR
 
 ## Status dashboard
 
-As of 2026-12-13, across the eleven documented experiment threads:
+As of 2026-12-13, across the sixteen documented experiment threads:
 
 | Status | Count | Examples |
 |---|---:|---|
 | <span class="status status-accepted">Accepted</span> | 2 | average linkage; structural invariance battery |
-| <span class="status status-rejected">Rejected</span> | 2 | adaptive threshold selector; LLM reference labels |
-| <span class="status status-inconclusive">Inconclusive</span> | 4 | clustering threshold; BBM superiority; attribution origin; real benchmark |
-| <span class="status status-experimental">Experimental</span> | 2 | aftermath adjustment; event study |
+| <span class="status status-rejected">Rejected</span> | 3 | adaptive threshold selector; LLM reference labels; prompt-engineering primary |
+| <span class="status status-inconclusive">Inconclusive</span> | 7 | clustering threshold; BBM superiority; attribution origin; real benchmark; FinBERT (mixed); end-to-end; multi-view |
+| <span class="status status-experimental">Experimental</span> | 3 | aftermath adjustment; event study; production contract integration |
 | <span class="status status-diagnostic">Diagnostic</span> | 1 | statistical calibration audit |
+
+Mixed outcomes are counted once under the status that best describes the whole
+thread (FinBERT is counted as inconclusive: E1 rejected, E2 narrowly accepted,
+E3 no gain), and the sub-statuses are kept on the experiment page and index row.
 
 The distribution is the point: most of the evidence did not produce a decisive winner,
 and the documentation says so.
@@ -109,6 +115,19 @@ and the documentation says so.
 9. **Quota is part of the design.** Unembedded rows are `NaN`, not zero. The
    SENTiFM and EDT company rows in the current snapshot are absent for that
    reason, and the published run is quoted separately.
+10. **Better prompting can raise what is written without raising what is
+    discriminated.** P5 improved family F1 by +0.105 and coverage by +0.165, yet
+    subtype AUC moved -0.017 (CI includes 0) and precision fell significantly.
+11. **A narrow interval is not a replication.** FinBERT `[CLS]` was accepted on
+    +0.100 [+0.012, +0.192] - a lower bound of +0.012 is marginal and is
+    labelled as such rather than frozen into a weight.
+12. **A non-zero fusion weight is not a gain.** FinBERT views got real weight in
+    the logistic stack while every AUC delta's interval included zero, and
+    removing `[CLS]` slightly *improved* the fusion.
+13. **Inert by default is a safety property, not a validation.** The
+    per-dimension contract is production-safe because every flag is off and the
+    payload is byte-identical; the event dimension behind the flag remains
+    unvalidated.
 
 ## What this program is not
 

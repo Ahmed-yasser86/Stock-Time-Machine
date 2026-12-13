@@ -11,10 +11,17 @@ Running the three suites in this worktree:
 
 | Project | Result | Command |
 |---|---|---|
-| `StockTimeMachine.Tests` | **924 passed, 0 failed** (33 s) | `dotnet test backend/StockTimeMachine.Tests/StockTimeMachine.Tests.csproj` |
-| `StockTimeMachine.Evaluation.Tests` | **110 passed, 0 failed** (6 s) | `dotnet test backend/StockTimeMachine.Evaluation.Tests/...` |
-| `StockTimeMachine.RealBenchmark.Tests` | **81 passed, 0 failed** (2 s) | `dotnet test backend/StockTimeMachine.RealBenchmark.Tests/...` |
-| **Total** | **1,115 passed, 0 failed** | |
+| `StockTimeMachine.Tests` | **948 passed, 0 failed** (26 s) | `dotnet test backend/StockTimeMachine.Tests/StockTimeMachine.Tests.csproj` |
+| `StockTimeMachine.Evaluation.Tests` | **110 passed, 0 failed** (7 s) | `dotnet test backend/StockTimeMachine.Evaluation.Tests/...` |
+| `StockTimeMachine.RealBenchmark.Tests` | **81 passed, 0 failed** (1 s) | `dotnet test backend/StockTimeMachine.RealBenchmark.Tests/...` |
+| Frontend (Vitest) | **35 passed, 0 failed** (10 files) | `npx vitest run --pool=forks --no-file-parallelism` |
+| **Total** | **1,174 passed, 0 failed** | |
+
+!!! note "Frontend invocation caveat"
+    The default parallel Vitest run failed in this environment with worker
+    `spawn` errors (2 files / 7 tests completed, 8 errors), not test failures.
+    The serial fork pool passed all 10 files / 35 tests. This is recorded as an
+    environment limitation, not retried away or hidden.
 
 !!! note "Older snapshots are not the current count"
     The reference page `docs/testing.md` was written at **461 tests / 38

@@ -117,7 +117,7 @@ Every technical claim in this documentation was checked against an artifact:
    constants).
 2. Numeric claims were traced to a report table, a JSON artifact, or a test
    run.
-3. Test counts were re-run in this worktree rather than quoted (924 + 110 + 81).
+3. Test counts were re-run in this worktree rather than quoted (948 + 110 + 81 backend suites, 35 frontend).
 4. Where two artifacts disagreed (e.g. an older documented benchmark snapshot
    vs the current `report.json`), the documentation states which snapshot it
    quotes and why.

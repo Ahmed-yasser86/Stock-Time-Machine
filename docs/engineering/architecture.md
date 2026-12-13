@@ -99,6 +99,7 @@ flowchart BT
     subgraph App["Application (same core assembly)"]
         ORCH["Orchestration services"]
         RULES["Pure rules and calculators<br/>clustering, triggers, regimes,<br/>sentiment, uncertainty"]
+        SIM["Similarity layer<br/>per-dimension contract<br/>(flags default off)"]
         PORTS["Narrow ports<br/>IPriceRepository, INewsRepository, ..."]
         METH["Methodology content<br/>(single source for UI + API)"]
     end
@@ -182,7 +183,39 @@ transitions are CAS-guarded. Stale jobs are reaped to `timeout`; finished jobs
 are pruned after seven days. The stream replays history first, so a reconnect
 is safe.
 
-## 6. Data stores and their contracts
+## 6. The similarity layer
+
+Similarity is a vector of questions, not one number. The production shape is:
+
+```mermaid
+flowchart LR
+    A["Thread pair<br/>(cached articles)"] --> R["Raw embedding<br/>company threads + retrieval"]
+    A --> T["Topical<br/>mean raw cosine"]
+    A --> B["Thread BBM<br/>embedded companion"]
+    A --> S["Symbolic event families<br/>lexical extractor"]
+    R --> C["Per-dimension contract v1"]
+    T --> C
+    B --> C
+    S --> C
+    C --> U["Unsupported dimensions:<br/>stance, negation, temporal,<br/>narrative - null + reason"]
+    C --> D["CrossThreadPairDto.dimensions<br/>(omitted when flags off)"]
+
+    classDef off fill:#fef3c7,stroke:#92400e,color:#78350f;
+    classDef on fill:#dbeafe,stroke:#1e40af,color:#1e3a8a;
+    class R,T,B on;
+    class S off;
+```
+
+- **Candidate retrieval** is the raw article-pair cosine gate (0.70). It is not a similarity verdict.
+- **Displayed ranking** is bidirectional best match (BBM) over the threads' raw vectors, then cross-thread mean. `BestMatch` is never a relabelled retrieval cosine.
+- **Max-pair is not a similarity mechanism.** It was removed everywhere; ANN remains candidate retrieval only.
+- **Symbolic event matching** is a separate dimension: exact Jaccard over closed family sets, with multiset Jaccard and thread BBM as secondaries.
+- **The contract** attaches company, event, topical and four honest nulls; it is gated by `Similarity:PerDimensionContract`, `SymbolicEventLayer` and `EventRerank`, all default off.
+- The event extractor is a **lexical proxy with unmeasured accuracy**; the event dimension and rerank are **not production-ready**.
+
+Details, readiness table and code paths: [The per-dimension similarity layer](similarity-layer.md). Research evidence: [Multi-view similarity architecture](../research/experiments/multiview-architecture.md).
+
+## 7. Data stores and their contracts
 
 | Store | Holds | Contract |
 |---|---|---|
@@ -194,7 +227,7 @@ Article identity is a URL hash: one row per URL globally, first fetch wins.
 Reads are symbol-partitioned, which is also a documented provenance limitation:
 a syndicated story belongs to the symbol that fetched it first.
 
-## 7. Research harnesses are isolated by construction
+## 8. Research harnesses are isolated by construction
 
 Five separate research projects exist so research can never change production
 behaviour:
@@ -230,7 +263,7 @@ The arrow is one-way: harnesses read production primitives; production never
 references a harness. `backend/legacy/` quarantines old contacts/stocks
 projects and is excluded from the research core.
 
-## 8. Deployment topology
+## 9. Deployment topology
 
 ```mermaid
 flowchart TB
@@ -266,14 +299,14 @@ not `/health`. Qdrant Cloud is external to both topologies: there is no local
 Qdrant container (the Compose services are `sqlserver`, `finbert`, `api`,
 `frontend`).
 
-## 9. Configuration and secrets
+## 10. Configuration and secrets
 
 Configuration is layered: `appsettings.json` (rhythms, defaults) ->
 environment variables (Docker) -> user-secrets (local) -> Kubernetes Secret
 (cluster). No key is ever logged or returned to a browser. The repository ships
 `.env.example` with empty placeholders only.
 
-## 10. Documentation stack
+## 11. Documentation stack
 
 This site is built with **MkDocs Material** (MkDocs 1.6.1, Material 9.7.7,
 pymdown-extensions 11.0.1 - all already available in the environment). The

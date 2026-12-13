@@ -61,7 +61,7 @@ signal. Compare uses the two-pick maximum (MSFT vs NVDA).
 |---|---|
 | [22-compare-picks-chart.png](22-compare-picks-chart.png) | Pick chips, shared decision date, and both symbols indexed to 100 across 43 shared trading days. |
 | [23-compare-stats.png](23-compare-stats.png) | Per-pick window statistics, shared move dates, weekly regime-overlap dots, and the first related-thread pairs. |
-| [24-compare-threads.png](24-compare-threads.png) | Cross-company thread pairs with max-pair cosine, cohesion, shared terms and expandable membership. |
+| [24-compare-threads.png](24-compare-threads.png) | Cross-company thread pairs with bidirectional best match (BBM), mean similarity, cohesion, shared terms and expandable membership. |
 
 ## Hype signals (NVDA, 2026-06-15)
 
