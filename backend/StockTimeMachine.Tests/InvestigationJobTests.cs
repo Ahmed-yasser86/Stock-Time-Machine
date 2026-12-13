@@ -127,6 +127,14 @@ public class InvestigationJobTests
             }
             return job;
         }
+
+        // The running slot is released by the task continuation, which may run
+        // after the terminal status is persisted: wait for it, never race it.
+        public async Task WaitForRunningCountAsync(int expected, int tries = 200)
+        {
+            for (var i = 0; i < tries && Runner.RunningCount != expected; i++)
+                await Task.Delay(25);
+        }
     }
 
     // A job created long ago but started recently must not be reaped: the
@@ -246,6 +254,7 @@ public class InvestigationJobTests
         Assert.Equal(JobStatuses.Complete, job!.Status);
         Assert.Contains("TSLA", job.MovesJson);
         Assert.NotEmpty(job.Stages);
+        await h.WaitForRunningCountAsync(0);
         Assert.Equal(0, h.Runner.RunningCount);
     }
 
@@ -286,6 +295,10 @@ public class InvestigationJobTests
         Assert.NotNull(job);
         Assert.Equal(JobStatuses.Timeout, job!.Status);
         Assert.True(moves.ObservedCancellation, "pipeline task must actually observe cancellation");
+        // The slot is released by the task continuation, which may run after the
+        // terminal status row is persisted: wait for the post-condition instead of
+        // racing it (the assertion itself is unchanged).
+        await h.WaitForRunningCountAsync(0);
         Assert.Equal(0, h.Runner.RunningCount);
     }
 
@@ -300,6 +313,7 @@ public class InvestigationJobTests
         Assert.NotNull(job);
         Assert.Equal(JobStatuses.Failed, job!.Status);
         Assert.Contains("boom", job.Error);
+        await h.WaitForRunningCountAsync(0);
         Assert.Equal(0, h.Runner.RunningCount);
     }
 
