@@ -21,12 +21,7 @@ import { NextSteps } from '../components/NextSteps';
 import { MoveDrawer } from '../components/MoveDrawer';
 import { MovesTimeline } from '../components/MovesTimeline';
 import { NarrativeTopics } from '../components/NarrativeTopics';
-
-function normalizeSource(raw: string | null): NewsSource {
-  if (raw === 'alphavantage') return 'alphavantage';
-  if (raw === 'marketaux') return 'marketaux';
-  return 'gdelt';
-}
+import { normalizeSource } from '../lib/newsSource';
 
 const MOVES_STAGES = [
   { key: 'detecting', label: 'Detecting key movements' },
@@ -353,7 +348,7 @@ export default function Moves() {
         </p>
         <div className="flex flex-wrap items-center gap-2" aria-label="News source selection">
           <span className="text-xs text-fg-dim">News evidence from:</span>
-          {(['gdelt', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
+          {(['gdelt-cloud', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
             <Button
               key={s}
               size="sm"

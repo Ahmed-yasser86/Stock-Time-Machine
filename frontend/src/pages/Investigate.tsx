@@ -34,7 +34,7 @@ export default function Investigate() {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Company | null>(null);
   const [date, setDate] = useState('');
-  const [newsSource, setNewsSource] = useState<NewsSource>('gdelt');
+  const [newsSource, setNewsSource] = useState<NewsSource>('gdelt-cloud');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const listId = useId();
@@ -251,7 +251,7 @@ export default function Investigate() {
               source attribution on every item. Sources are never mixed or substituted.
             </p>
             <div className="mt-3 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="News source">
-              {(['gdelt', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
+              {(['gdelt-cloud', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
                 <button
                   key={s}
                   type="button"

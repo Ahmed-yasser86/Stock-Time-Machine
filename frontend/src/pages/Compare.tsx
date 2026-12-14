@@ -257,7 +257,7 @@ export default function Compare() {
   const [params, setParams] = useSearchParams();
   const picks = parseSymbols(params.get('symbols'));
   const date = params.get('date')?.trim() ?? '';
-  const newsSource = (params.get('newsSource') as NewsSource | null) ?? 'gdelt';
+  const newsSource = (params.get('newsSource') as NewsSource | null) ?? 'gdelt-cloud';
 
   const picksKey = picks.join('|');
   const queryClient = useQueryClient();

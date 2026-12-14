@@ -108,7 +108,7 @@ export default function Hype() {
   const [params, setParams] = useSearchParams();
   const symbol = (params.get('symbol') ?? '').toUpperCase();
   const date = params.get('date') ?? '';
-  const newsSource = (params.get('newsSource') ?? 'gdelt') as NewsSource;
+  const newsSource = (params.get('newsSource') ?? 'gdelt-cloud') as NewsSource;
 
   const [symbolInput, setSymbolInput] = useState(symbol);
   const [dateInput, setDateInput] = useState(date);

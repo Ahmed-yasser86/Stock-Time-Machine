@@ -101,7 +101,7 @@ export default function Sector() {
   const [params, setParams] = useSearchParams();
   const symbols = (params.get('symbols') ?? '').toUpperCase();
   const date = params.get('date') ?? '';
-  const newsSource = (params.get('newsSource') ?? 'gdelt') as NewsSource;
+  const newsSource = (params.get('newsSource') ?? 'gdelt-cloud') as NewsSource;
 
   const [symbolsInput, setSymbolsInput] = useState(symbols);
   const [dateInput, setDateInput] = useState(date);

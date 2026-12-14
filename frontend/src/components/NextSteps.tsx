@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import type { ClusterBrief, MovesResponse, NewsSource } from '../types';
+import { newsSourceLabel, type ClusterBrief, type MovesResponse, type NewsSource } from '../types';
 import { AiBriefBlock } from './AiBriefBlock';
 import { Button } from './ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
@@ -27,7 +27,7 @@ export function NextSteps({
   );
   if (movesWithoutNews.length > 0 && newsSource !== 'marketaux') {
     suggestions.push({
-      text: `${movesWithoutNews.length} key move(s) have no ${newsSource === 'gdelt' ? 'GDELT' : 'Alpha Vantage'} news — a finance-tagged source may cover them.`,
+      text: `${movesWithoutNews.length} key move(s) have no ${newsSourceLabel(newsSource)} news — a finance-tagged source may cover them.`,
       to: `/moves?symbol=${symbol}&date=${date}&newsSource=marketaux`,
       label: 'Retry with MarketAux',
     });

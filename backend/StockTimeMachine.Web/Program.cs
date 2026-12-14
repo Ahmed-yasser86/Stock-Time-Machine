@@ -208,7 +208,14 @@ builder.Services.AddSingleton<INewsProviderFactory, NewsProviderFactory>();
 // Range keyword retrieval for relevance expansion: same singleton instance,
 // exposed through the Application port so RelevanceService never depends on
 // the concrete provider.
-builder.Services.AddSingleton<IRangeNewsSearcher>(sp => sp.GetRequiredService<GdeltNewsProvider>());
+// Expansion follows the selected source: Cloud by entity, Project only when
+// "gdelt" is explicitly chosen, and no range search for other sources.
+builder.Services.AddSingleton<IRangeNewsSearcher>(sp => new RoutedRangeNewsSearcher(
+    sp.GetRequiredService<GdeltNewsProvider>(),
+    new CloudRangeNewsSearcher(
+        sp.GetRequiredService<GdeltCloudNewsProvider>(),
+        sp.GetRequiredService<ILogger<CloudRangeNewsSearcher>>()),
+    sp.GetRequiredService<ILogger<RoutedRangeNewsSearcher>>()));
 
 builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
 builder.Services.AddScoped<IHistoricalDataRepository, HistoricalDataRepository>();

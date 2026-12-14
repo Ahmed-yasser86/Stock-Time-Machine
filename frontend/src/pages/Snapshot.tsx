@@ -23,6 +23,7 @@ import {
   todayLocal,
 } from '../lib/format';
 import { stalePriceWarning } from '../lib/priceCoverage';
+import { normalizeSource } from '../lib/newsSource';
 import {
   SIMULATION_DISCLAIMER,
   newsSourceLabel,
@@ -57,12 +58,6 @@ const PriceChart = lazy(() => import('../components/PriceChart').then((m) => ({ 
 
 function ChartFallback() {
   return <Skeleton className="h-[220px] w-full" aria-label="Loading chart" />;
-}
-
-function normalizeSource(raw: string | null): NewsSource {
-  if (raw === 'alphavantage') return 'alphavantage';
-  if (raw === 'marketaux') return 'marketaux';
-  return 'gdelt';
 }
 
 function TrendIcon({ value }: { value: number | null | undefined }) {
@@ -275,7 +270,7 @@ function Dossier({ data }: { data: SnapshotResponse }) {
         </p>
         <div className="flex flex-wrap items-center gap-2" aria-label="News source selection">
           <span className="text-xs text-fg-dim">News evidence from:</span>
-          {(['gdelt', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
+          {(['gdelt-cloud', 'alphavantage', 'marketaux'] as NewsSource[]).map((s) => (
             <Button
               key={s}
               size="sm"

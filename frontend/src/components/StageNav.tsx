@@ -14,7 +14,7 @@ export function StageNav() {
   const symbol = params.get('symbol')?.trim() ?? '';
   const symbols = params.get('symbols')?.trim() ?? symbol;
   const date = params.get('date')?.trim() ?? '';
-  const newsSource = params.get('newsSource')?.trim() ?? 'gdelt';
+  const newsSource = params.get('newsSource')?.trim() ?? 'gdelt-cloud';
   if (!date || (!symbol && !symbols)) return null;
 
   const snap = `/snapshot?symbol=${encodeURIComponent(symbol || symbols.split(',')[0])}&date=${encodeURIComponent(date)}&newsSource=${encodeURIComponent(newsSource)}`;
@@ -29,7 +29,7 @@ export function StageNav() {
     { label: 'Conclude', to: `${lens}#conclude`, active: false },
   ];
 
-  const sourceLabel = newsSourceLabel((newsSource as NewsSource) ?? 'gdelt');
+  const sourceLabel = newsSourceLabel((newsSource as NewsSource) ?? 'gdelt-cloud');
   const names = (symbols || symbol).split(',').filter(Boolean);
 
   return (

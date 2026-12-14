@@ -29,7 +29,7 @@ export function whyNoMoves(): string {
 
 export function whyNoNews(newsSource: NewsSource, asOfDate: string): string {
   const sourceNote =
-    newsSource === 'gdelt'
+    newsSource === 'gdelt' || newsSource === 'gdelt-cloud'
       ? 'GDELT Cloud covers March 2026 onward; older windows honestly return empty.'
       : newsSource === 'marketaux'
         ? 'MarketAux covers recent years only on the free tier.'

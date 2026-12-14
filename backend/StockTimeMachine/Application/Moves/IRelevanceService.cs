@@ -17,11 +17,13 @@ public interface IRelevanceService
     // unknown ≠ irrelevant, and the product must keep working.
     bool PassesGate(ArticleRelevance? row);
 
-    // Bounded retrieval expansion (GDELT Project keyword queries only):
-    // deterministic finance variations, single-range calls, cutoff-filtered,
-    // classified before return. At most MaxVariations queries per call.
+    // Bounded retrieval expansion through the selected source's transport:
+    // deterministic finance variations for keyword search, a single bounded
+    // read for the entity-anchored Cloud source. Cutoff-filtered and
+    // classified before return.
     Task<ExpansionResult> ExpandAsync(
-        string symbol, DateOnly asOfDate, string? companyName, CancellationToken ct = default);
+        string symbol, DateOnly asOfDate, string? companyName,
+        string? newsSource = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<ArticleRelevance>> CandidatesAsync(
         string symbol, DateOnly asOfDate, CancellationToken ct = default);

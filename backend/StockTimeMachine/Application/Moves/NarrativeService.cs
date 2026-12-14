@@ -102,7 +102,7 @@ public class NarrativeService : INarrativeService
         {
             progress?.Report(new SnapshotProgress("clustering", "started",
                 $"only {result.RelevantCount} relevant — expanding retrieval"));
-            var expansion = await ExpandQuietly(normalized, asOfDate, companyName, ct);
+            var expansion = await ExpandQuietly(normalized, asOfDate, companyName, newsSource, ct);
             result.ExpansionQueries = expansion.QueriesRun;
             result.ExpansionNew = expansion.NewCandidates;
             result.ExpansionRelevant = expansion.NewRelevant;
@@ -264,11 +264,11 @@ public class NarrativeService : INarrativeService
     }
 
     private async Task<ExpansionResult> ExpandQuietly(
-        string normalized, DateOnly asOfDate, string? companyName, CancellationToken ct)
+        string normalized, DateOnly asOfDate, string? companyName, string? newsSource, CancellationToken ct)
     {
         try
         {
-            return await _relevance.ExpandAsync(normalized, asOfDate, companyName, ct);
+            return await _relevance.ExpandAsync(normalized, asOfDate, companyName, newsSource, ct);
         }
         catch (Exception ex)
         {

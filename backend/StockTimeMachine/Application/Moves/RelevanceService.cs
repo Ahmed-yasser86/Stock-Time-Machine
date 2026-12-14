@@ -56,14 +56,18 @@ public class RelevanceService : IRelevanceService
     // keyword search), one single-range call each, cutoff-filtered, stored,
     // then classified through the same gate. At most MaxVariations calls.
     public async Task<ExpansionResult> ExpandAsync(
-        string symbol, DateOnly asOfDate, string? companyName, CancellationToken ct = default)
+        string symbol, DateOnly asOfDate, string? companyName,
+        string? newsSource = null, CancellationToken ct = default)
     {
         var result = new ExpansionResult();
         var normalized = symbol.Trim().ToUpperInvariant();
         HistoricalDate.Create(asOfDate);
         var cutoff = TemporalBoundary.GetCutoffUtc(asOfDate);
         var from = asOfDate.AddDays(-7);
-        foreach (var variation in QueryVariations.Take(MaxVariations))
+        // Cloud is entity-anchored: keyword variations cannot refine it, so a
+        // single bounded read is used instead of eight identical calls.
+        var isCloud = NewsSources.Normalize(newsSource) == NewsSources.GdeltCloud;
+        foreach (var variation in QueryVariations.Take(isCloud ? 1 : MaxVariations))
         {
             ct.ThrowIfCancellationRequested();
             var query = $"{normalized} {variation}";
@@ -71,7 +75,7 @@ public class RelevanceService : IRelevanceService
             try
             {
                 found = (await _rangeSearch.SearchRangeAsync(
-                    query, normalized, from, asOfDate, asOfDate, 20, ct)).ToList();
+                    query, normalized, from, asOfDate, asOfDate, 20, newsSource, ct)).ToList();
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)

@@ -42,7 +42,8 @@ public sealed class DisabledRelevanceStub : IRelevanceService
             new Dictionary<string, ArticleRelevance>());
     public bool PassesGate(ArticleRelevance? row) => true;
     public Task<ExpansionResult> ExpandAsync(
-        string symbol, DateOnly asOfDate, string? companyName, CancellationToken ct = default) =>
+        string symbol, DateOnly asOfDate, string? companyName,
+        string? newsSource = null, CancellationToken ct = default) =>
         Task.FromResult(new ExpansionResult());
     public Task<IReadOnlyList<ArticleRelevance>> CandidatesAsync(
         string symbol, DateOnly asOfDate, CancellationToken ct = default) =>
@@ -79,7 +80,8 @@ public sealed class FixedRelevanceStub : IRelevanceService
     }
     public bool PassesGate(ArticleRelevance? row) => RelevanceService.PassesGate(row);
     public Task<ExpansionResult> ExpandAsync(
-        string symbol, DateOnly asOfDate, string? companyName, CancellationToken ct = default) =>
+        string symbol, DateOnly asOfDate, string? companyName,
+        string? newsSource = null, CancellationToken ct = default) =>
         Task.FromResult(new ExpansionResult());
     public Task<IReadOnlyList<ArticleRelevance>> CandidatesAsync(
         string symbol, DateOnly asOfDate, CancellationToken ct = default) =>

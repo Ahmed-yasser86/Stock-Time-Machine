@@ -15,7 +15,7 @@ function ActiveInvestigation() {
   const symbol = params.get('symbol');
   const date = params.get('date');
   if (!symbol || !date) return null;
-  const newsSource = (params.get('newsSource') as NewsSource | null) ?? 'gdelt';
+  const newsSource = (params.get('newsSource') as NewsSource | null) ?? 'gdelt-cloud';
   return (
     <div className="flex min-w-0 items-center gap-2" aria-label="Active investigation">
       <Separator orientation="vertical" className="hidden h-6 sm:block" />

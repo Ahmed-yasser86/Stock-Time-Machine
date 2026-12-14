@@ -109,7 +109,8 @@ public class GdeltNewsProvider : INewsProvider, IRangeNewsSearcher
     // over an explicit window (callers own chunking). Cutoff-filtered,
     // deduped by callers.
     public async Task<IReadOnlyList<NewsArticle>> SearchRangeAsync(
-        string query, string symbol, DateOnly fromDay, DateOnly toDay, DateOnly cutoffDate, int maxRows, CancellationToken ct = default)
+        string query, string symbol, DateOnly fromDay, DateOnly toDay, DateOnly cutoffDate,
+        int maxRows, string? newsSource = null, CancellationToken ct = default)
     {
         var cutoff = TemporalBoundary.GetCutoffUtc(cutoffDate);
         var from = fromDay.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "000000";
