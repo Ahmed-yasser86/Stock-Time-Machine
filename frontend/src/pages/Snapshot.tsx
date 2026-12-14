@@ -22,6 +22,7 @@ import {
   fmtVolume,
   todayLocal,
 } from '../lib/format';
+import { stalePriceWarning } from '../lib/priceCoverage';
 import {
   SIMULATION_DISCLAIMER,
   newsSourceLabel,
@@ -227,6 +228,9 @@ function Dossier({ data }: { data: SnapshotResponse }) {
   // The quote is the latest close at or before the selected date; on a
   // weekend/holiday that is an earlier trading day (also warned server-side).
   const priceDate = data.recentPrices[0]?.date ?? data.snapshotDate;
+  // A weekend/holiday gap is expected; a months-long gap means missing data,
+  // which must never read as "the price on the selected date".
+  const priceGap = hasMarket ? stalePriceWarning(priceDate, data.snapshotDate) : null;
   const outcomeDays = data.outcome.prices.length;
   const outcomeLastDate = data.outcome.prices[outcomeDays - 1]?.date;
 
@@ -330,6 +334,11 @@ function Dossier({ data }: { data: SnapshotResponse }) {
                       : ''}
                   </p>
                   <p className="font-mono text-4xl font-semibold tabular">{fmtMoney(close)}</p>
+                  {priceGap && (
+                    <p role="status" className="mt-1 max-w-md text-xs text-loss">
+                      {priceGap}
+                    </p>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
                   <div><dt className="text-xs text-fg-dim">Open</dt><dd className="font-mono tabular">{fmtMoney(data.price.open)}</dd></div>
@@ -342,7 +351,7 @@ function Dossier({ data }: { data: SnapshotResponse }) {
                 <PriceChart data={data.recentPrices} label={`${data.company.symbol} 30-day history`} />
               </Suspense>
               <Table>
-                <TableCaption>Raw (unadjusted) daily prices leading up to the selected date. Source: Alpha Vantage.</TableCaption>
+                <TableCaption>Raw (unadjusted) daily prices leading up to the selected date, as stored by the configured price providers.</TableCaption>
                 <TableHeader>
                   <TableRow>
                     <TableHead scope="col">Date</TableHead>
